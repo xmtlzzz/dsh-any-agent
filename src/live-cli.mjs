@@ -10,6 +10,8 @@ import { findPosixExecutable, hostPath, windowsSystemExecutable } from './host-e
 import { LiveTail, TEXT, detectLang, diffFrame, layoutFrame, renderText } from './live-view.mjs';
 import { readConversationMeta } from './titles.mjs';
 
+const BOOLEAN_FLAGS = new Set(['once', 'no-color', 'open', 'help', 'h']);
+
 function parseFlags(args) {
   const flags = {};
   const positional = [];
@@ -20,7 +22,7 @@ function parseFlags(args) {
       const eq = body.indexOf('=');
       const k = eq < 0 ? body : body.slice(0, eq);
       if (eq >= 0) flags[k] = body.slice(eq + 1);
-      else if (args[i + 1] !== undefined && !args[i + 1].startsWith('--')) flags[k] = args[++i];
+      else if (!BOOLEAN_FLAGS.has(k) && args[i + 1] !== undefined && !args[i + 1].startsWith('--')) flags[k] = args[++i];
       else flags[k] = true;
     } else positional.push(a);
   }
@@ -132,24 +134,23 @@ const DASHBOARD_BANNER = {
 
 /**
  * 用系统默认浏览器打开地址。失败不抛错（打印的地址照样能手动打开）。
- * 地址里的 token 只含 base64url 字符，不会被 cmd 的 `start` 当成元字符。
- *
- * ★ Windows：`start` 的第一个带引号参数是窗口标题，所以要先给一个空标题。
- *   必须传空字符串 ''（Node 会把它转成 `""`）；传字面量 '""' 会被转义成 `"\"\""`，
- *   cmd 收到的就不是空标题了（实测）。
+ * Windows start takes a quoted window title before the quoted URL.
  */
 export function openInBrowser(url, { platform = process.platform, spawnFn = undefined } = {}) {
+  try {
+    if (/[\r\n"%]/.test(url) || !['http:', 'https:'].includes(new URL(url).protocol)) return Promise.resolve(false);
+  } catch { return Promise.resolve(false); }
   const { dirs, env } = hostPath(process.env, platform);
   const [cmd, args] =
     platform === 'win32'
-      ? [windowsSystemExecutable('cmd.exe'), ['/d', '/c', 'start', '', url]]
+      ? [windowsSystemExecutable('cmd.exe'), ['/d', '/v:off', '/c', 'start', '""', `"${url}"`]]
       : platform === 'darwin'
         ? ['/usr/bin/open', [url]]
         : [findPosixExecutable('xdg-open', dirs), [url]];
   if (!cmd) return Promise.resolve(false);
   return import('node:child_process')
     .then(({ spawn }) => {
-      const child = (spawnFn ?? spawn)(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true, env });
+      const child = (spawnFn ?? spawn)(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true, windowsVerbatimArguments: platform === 'win32', env });
       child.on?.('error', () => {});
       child.unref?.();
       return true;

@@ -40,21 +40,29 @@ import {
 } from '../src/clients.mjs';
 import { PERMISSION_TIERS, PKG_VERSION } from '../src/config.mjs';
 
+import { parseClientFlags } from '../src/clients/flags.mjs';
+
 const VERSION = PKG_VERSION;
 
 const argv = process.argv.slice(2);
-const has = (f) => argv.includes(f);
-const val = (f, d) => {
-  const i = argv.indexOf(f);
-  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : d;
-};
+const JSON_OUT = argv.includes('--json');
+let flags;
+try {
+  flags = parseClientFlags(argv, [
+    '--version', '-v', '--help', '-h', '--yes', '-y', '--dry-run', '--preview', '--remove', '--repair',
+    '--force', '--daemon', '--no-daemon', '--all', '--reset-env', '--json',
+  ], ['--only', '--clients', '--permission', '--home']);
+} catch (e) {
+  if (JSON_OUT) console.log(JSON.stringify({ ok: false, mode: 'error', error: e.message, clients: [] }));
+  else console.error(e.message);
+  process.exit(2);
+}
+const has = (flag) => flags.has(flag);
 
 if (has('--version') || has('-v')) {
   process.stdout.write(VERSION + '\n');
   process.exit(0);
 }
-
-const JSON_OUT = has('--json');
 
 if (has('--help') || has('-h')) {
   const ids = clientList(resolveDirs()).map((c) => c.id).join(', ');
@@ -100,9 +108,9 @@ if (has('--help') || has('-h')) {
 const WRITE = (has('--yes') || has('-y')) && !has('--dry-run') && !has('--preview');
 const REMOVE = has('--remove');
 const REPAIR = has('--repair');
-const ONLY = (val('--only', '') || val('--clients', '') || '').split(',').map((s) => s.trim()).filter(Boolean);
-const PERMISSION = val('--permission', 'workspace-write');
-const HOME_OVERRIDE = val('--home');
+const ONLY = (flags.get('--only') ?? flags.get('--clients') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const PERMISSION = flags.get('--permission') ?? 'workspace-write';
+const HOME_OVERRIDE = flags.get('--home');
 const FORCE = has('--force');
 /**
  * 常驻模式默认开启（DSH_MCP_DAEMON=1），可用 --no-daemon 显式关闭（DSH_MCP_DAEMON=0）。

@@ -13,6 +13,7 @@
 #
 # Node 24: the server needs >= 22.15, DSH 0.2.2 and later need >= 24.9.
 FROM node:24-slim
+RUN apt-get update && apt-get install -y --no-install-recommends procps && rm -rf /var/lib/apt/lists/*
 
 ARG DSH_VERSION=""
 RUN if [ -n "$DSH_VERSION" ]; then npm install -g "@deepseek-ai/dsh@$DSH_VERSION"; fi

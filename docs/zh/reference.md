@@ -51,7 +51,7 @@ DSH 主目录、profile、状态文件、哨兵目录、审核目录、live 目�
 | `DSH_MCP_WORKTREES_DIR` | `<状态目录>/worktrees` | `dsh_start(isolation="worktree")` 建的 worktree 放在哪里 |
 | `DSH_MCP_REGISTER_WORKSPACE` | `project` | `project` / `all` / `0` |
 | `DSH_MCP_GIT_STATUS` | 开 | `0` 关闭每回合的 `git status` 摘要。快照在 DSH 沙箱外运行，从 PATH 的绝对路径条目选择 Git，并关闭 fsmonitor 和仓库配置的过滤器 |
-| `DSH_MCP_BACKUP_KEEP` | `20` | 每个客户端配置最多保留多少份 `.bak-dsh-*`（尽力轮转） |
+| `DSH_MCP_BACKUP_KEEP` | `20` | 每个客户端配置的 `.bak-dsh-*` 备份上限（尽力轮转）。大于等于 1 的有限数值向下取整，其他值按 20 处理 |
 | `DSH_MCP_REQUEST_TIMEOUT_MS` | `60000` | ACP 通道单请求超时（initialize、session/new 等）。值小于或等于 0 时使用 60000 毫秒。 |
 | `DSH_MCP_REAP_INTERVAL_MS` | `30000` | 空闲回收器多久检查一次。低于安全下限的值会回落到默认值 |
 | `DSH_MCP_LOG` | `silent` | `silent` / `info` / `debug` |

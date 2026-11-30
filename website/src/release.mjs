@@ -39,7 +39,7 @@ const ALL_VERSION_SOURCES = [
 /** 接受 0.3.3 / v0.3.3 / 1.2.3-rc.1；其它一律视为无效。 */
 export function normalizeVersion(value) {
   const version = String(value ?? '').trim().replace(/^v/i, '');
-  return /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version) ? version : null;
+  return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version) ? version : null;
 }
 
 /** 比较两个 semver（a > b 返回正数）；仅用于降级兜底时避免用更旧版本覆盖已知更新版本。 */
@@ -106,7 +106,8 @@ export async function fetchLatestVersion(
   let staleVersion = null;
   const cached = readCachedVersion(storage);
   if (cached) {
-    if (Date.now() - cached.ts < VERSION_CACHE_TTL_MS) {
+    const age = Date.now() - cached.ts;
+    if (age >= 0 && age < VERSION_CACHE_TTL_MS) {
       return { version: cached.version, source: 'cache' };
     }
     staleVersion = cached.version;
@@ -177,8 +178,9 @@ export async function fetchGitHubStars(fetchImpl = fetch, storage = (typeof loca
     const raw = storage?.getItem(CACHE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (typeof parsed?.stars === 'number' && parsed.stars >= 0) {
-        if (Date.now() - parsed?.ts < CACHE_TTL_MS) {
+      if (Number.isFinite(parsed?.stars) && parsed.stars >= 0) {
+        const age = Date.now() - parsed.ts;
+        if (age >= 0 && age < CACHE_TTL_MS) {
           return { stars: parsed.stars, source: 'cache' };
         }
         staleStars = parsed.stars;
@@ -195,7 +197,7 @@ export async function fetchGitHubStars(fetchImpl = fetch, storage = (typeof loca
       });
       if (!res?.ok) continue;
       const stars = source.pick(await res.json());
-      if (typeof stars !== 'number' || stars < 0) continue;
+      if (!Number.isFinite(stars) || stars < 0) continue;
       try {
         storage?.setItem(CACHE_KEY, JSON.stringify({ stars, ts: Date.now() }));
       } catch {}

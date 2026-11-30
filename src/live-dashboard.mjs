@@ -10,7 +10,7 @@
  */
 
 import { createServer } from 'node:http';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,14 +21,21 @@ const HTML_FILE = join(HERE, 'live-dashboard.html');
 const IDLE_PUSH_MS = 5000;
 const KEEPALIVE_MS = 15000;
 
-const SECURITY_HEADERS = {
-  'Cache-Control': 'no-store',
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'no-referrer',
-  'X-Frame-Options': 'DENY',
-  'Content-Security-Policy':
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-};
+const MAX_SSE_CLIENTS = 32;
+const MAX_PENDING_BYTES = 2 * 1024 * 1024;
+
+function securityHeaders(page) {
+  const hashes = Array.from(page.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi),
+    ([, body]) => "'sha256-" + createHash('sha256').update(body).digest('base64') + "'");
+  return {
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY',
+    'Content-Security-Policy':
+      `default-src 'none'; script-src ${hashes.join(' ') || "'none'"}; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  };
+}
 
 function tokenOk(given, token) {
   if (typeof given !== 'string') return false;
@@ -47,47 +54,42 @@ function tokenOk(given, token) {
  * @param {string} [opts.html] 测试用；缺省读 live-dashboard.html
  */
 export async function startDashboard({ tail, port = 0, pollMs = 500, token = randomBytes(18).toString('base64url'), html } = {}) {
-  const page = html ?? readFileSync(HTML_FILE, 'utf8');
+  const page = (html ?? readFileSync(HTML_FILE, 'utf8')).replace(/\r\n?/g, '\n');
+  const headers = securityHeaders(page);
   const clients = new Set();
   let snapshot = '';
 
-  const refresh = () => {
-    snapshot = JSON.stringify(tail.view());
-    return snapshot;
-  };
-  tail.poll();
-  refresh();
-
-  const send = (res, data) => {
+  const send = (res, frame) => {
     try {
-      res.write(`data: ${data}\n\n`);
-    } catch {
-      clients.delete(res);
-    }
+      if (res.writableLength <= MAX_PENDING_BYTES) {
+        res.write(frame);
+        return;
+      }
+    } catch { /* close failed streams below */ }
+    clients.delete(res);
+    res.destroy();
   };
 
   let lastPush = Date.now();
-  const pollTimer = setInterval(() => {
+  const refresh = (force = false) => {
     let changed = false;
     try {
       changed = tail.poll();
     } catch {
       changed = false;
     }
-    if (changed || Date.now() - lastPush > IDLE_PUSH_MS) {
-      const data = refresh();
-      for (const res of clients) send(res, data);
+    const push = changed || Date.now() - lastPush >= IDLE_PUSH_MS;
+    if (push || force) snapshot = JSON.stringify(tail.view());
+    if (push) {
+      for (const res of clients) send(res, `data: ${snapshot}\n\n`);
       lastPush = Date.now();
     }
+  };
+  const pollTimer = setInterval(() => {
+    if (clients.size) refresh();
   }, pollMs);
   const keepTimer = setInterval(() => {
-    for (const res of clients) {
-      try {
-        res.write(': keepalive\n\n');
-      } catch {
-        clients.delete(res);
-      }
-    }
+    for (const res of clients) send(res, ': keepalive\n\n');
   }, KEEPALIVE_MS);
   pollTimer.unref?.();
   keepTimer.unref?.();
@@ -97,12 +99,12 @@ export async function startDashboard({ tail, port = 0, pollMs = 500, token = ran
     const actualPort = typeof addr === 'object' && addr ? addr.port : 0;
     const host = String(req.headers.host ?? '').toLowerCase();
     if (host !== `127.0.0.1:${actualPort}` && host !== `localhost:${actualPort}`) {
-      res.writeHead(421, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
+      res.writeHead(421, { 'Content-Type': 'text/plain; charset=utf-8', ...headers });
       res.end('misdirected request');
       return;
     }
     if (req.method !== 'GET') {
-      res.writeHead(405, { Allow: 'GET', 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
+      res.writeHead(405, { Allow: 'GET', 'Content-Type': 'text/plain; charset=utf-8', ...headers });
       res.end('read-only');
       return;
     }
@@ -110,40 +112,47 @@ export async function startDashboard({ tail, port = 0, pollMs = 500, token = ran
     try {
       url = new URL(req.url ?? '/', `http://${host}`);
     } catch {
-      res.writeHead(400, SECURITY_HEADERS);
+      res.writeHead(400, headers);
       res.end();
       return;
     }
     if (!tokenOk(url.searchParams.get('t'), token)) {
-      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', ...headers });
       res.end('forbidden: open the URL printed by `dsh-any-agent dashboard`');
       return;
     }
     if (url.pathname === '/') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...SECURITY_HEADERS });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...headers });
       res.end(page);
       return;
     }
     if (url.pathname === '/api/view') {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS });
+      refresh(true);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
       res.end(snapshot);
       return;
     }
     if (url.pathname === '/events') {
+      if (clients.size >= MAX_SSE_CLIENTS) {
+        res.writeHead(503, headers);
+        res.end('too many event streams');
+        return;
+      }
+      if (!clients.size) refresh(true);
       const disconnect = () => clients.delete(res);
       res.on('error', disconnect);
       res.once('close', disconnect);
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         Connection: 'keep-alive',
-        ...SECURITY_HEADERS,
+        ...headers,
       });
       res.write('retry: 2000\n\n');
       clients.add(res);
-      send(res, snapshot);
+      send(res, `data: ${snapshot}\n\n`);
       return;
     }
-    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...headers });
     res.end('not found');
   });
 

@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.4] — 2026-11-30
+
+- Bounded ACP and MCP transport buffers and serialized concurrent resumes. Quarantine and marker cleanup preserve ownership evidence. Background interjections return receipts, worktree operations validate their targets, and MCP instructions describe the resulting behavior.
+- Workspace cleanup validates paths and stored schemas. YAML settings survive round trips, credential redaction covers more formats, and profile bootstrap scrubs secrets and checks ownership. Windows memory and executable discovery handle localized RSS and sanitize PATH. Blank environment values, ASAR discovery, IDs and stdio framing are handled more strictly.
+- Setup preserves JSONC comments and multiline TOML environment values. Setup and restore validate flags before selecting files, restore reports JSON on every exit path, and forced writes retain private permissions.
+- The live dashboard polls on demand while idle, limits event streams, hashes inline scripts for CSP, and opens the full dashboard URL on Windows. Website APIs handle HEAD and method errors, send security headers and tolerate cache-write failures. The Docker image includes `procps` for process start-time checks.
+
 ## [0.8.3] — 2026-11-27
 
 - Concurrent Windows registry writers retry NTFS sharing errors while inspecting and releasing locks. Startup skips busy staging directories and continues pruning abandoned ones.
@@ -1792,7 +1799,8 @@ First public release, published to npm as [`dsh-any-agent`](https://www.npmjs.co
   profiles, sessions and client configs. The product name changed; the on-disk
   contract did not. See the README FAQ.
 
-[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.3...HEAD
+[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.4...HEAD
+[0.8.4]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.0...v0.8.1

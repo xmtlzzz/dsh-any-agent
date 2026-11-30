@@ -8,6 +8,20 @@ const html = await readFile(resolve(dist, 'index.html'), 'utf8');
 const enHtml = await readFile(resolve(dist, 'en/index.html'), 'utf8');
 const assets = await readdir(resolve(dist, 'assets'));
 
+test('both copy-all buttons expose the exact multiline commands used by the clipboard fallback', async () => {
+  for (const page of [html, enHtml]) {
+    for (const [id, rows] of [['copy-all-install', 3], ['copy-only-all', 2]]) {
+      const [, value] = page.match(new RegExp('id="' + id + '" data-copy="([^"]+)"'));
+      assert.equal(value.split('&#10;').length, rows);
+    }
+  }
+  const app = await readFile(resolve(dist, 'assets', assets.find(name => name.startsWith('app.') && name.endsWith('.mjs'))), 'utf8');
+  assert.match(app, /commands\.value = text;[\s\S]*?commands\.select\(\)/);
+  assert.match(app, /transition\.finished\.catch\(.*?\)\.finally\(/);
+  assert.match(app, /await navigator\.clipboard\.writeText\(fullUrl\);\s*announce\(t\('faqLinkCopied'\)\);\s*\} catch \{[^}]*\}/);
+  assert.equal(app.match(/announce\(t\('faqLinkCopied'\)\)/g)?.length, 1);
+});
+
 test('Every linked local asset exists in the deployable output', async () => {
   const paths = [...html.matchAll(/(?:href|src)="(\/[^"#]*)"/g)].map((m) => m[1]);
   assert.ok(paths.length >= 4);

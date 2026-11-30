@@ -166,8 +166,9 @@ const shortId = (id) => String(id ?? '').slice(0, 8);
 function fmtMs(ms) {
   if (!Number.isFinite(ms)) return '';
   if (ms < 1000) return `${ms}ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  return `${Math.floor(ms / 60_000)}m${Math.round((ms % 60_000) / 1000)}s`;
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)}s`;
+  const seconds = Math.round(ms / 1000);
+  return `${Math.floor(seconds / 60)}m${seconds % 60}s`;
 }
 
 function clip(s, n) {
@@ -192,9 +193,10 @@ function scrubView(v) {
 export function relToCwd(text, cwd) {
   if (!text || !cwd) return text ?? '';
   const root = String(cwd).replace(/[\\/]+$/, '');
-  let out = String(text);
-  for (const sep of ['\\', '/']) out = out.split(root + sep).join('');
-  return out.split(root).join('.');
+  if (!root) return String(text);
+  const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const prefix = new RegExp(escaped + String.raw`(?:([\\/])|(?=$|[\s"'\x60)\]}:,;]))`, 'g');
+  return String(text).replace(prefix, (_, sep) => sep ? '' : '.');
 }
 
 function renderItem(it, { warn, bad, good, dim }, cwd, L = TEXT.zh) {

@@ -22,17 +22,21 @@ const LAST_GOOD_S = 7 * 24 * 3600;
 // 升级缓存 key 版本，部署后各 PoP 立即绕过历史遗留的旧版本 last-good 缓存，无需手动清全站缓存。
 const VERSION_CACHE_SCHEMA = 'v2';
 
-const json = (body, maxAge, status = 200) =>
-  new Response(body, {
-    status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': `public, max-age=${maxAge}` },
-  });
+const jsonHeaders = {
+  'content-type': 'application/json; charset=utf-8',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'cross-origin-resource-policy': 'same-origin',
+};
+const json = (body, maxAge, status = 200) => new Response(body, {
+  status,
+  headers: { ...jsonHeaders, 'cache-control': maxAge === null ? 'no-store' : `public, max-age=${maxAge}` },
+});
+const versionJson = (body, status = 200) => json(body, null, status);
 
-const versionJson = (body, status = 200) =>
-  new Response(body, {
-    status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
-  });
+async function cacheResult(cache, key, body, maxAge) {
+  try { await cache.put(key, json(body, maxAge)); } catch { /* The upstream result is still usable. */ }
+}
 
 /**
  * 页面那边 3 秒就放弃这个请求（release.mjs），所以：
@@ -59,14 +63,14 @@ export async function handleStars(
       const res = await fetchImpl(REPO_API, { headers, signal: AbortSignal.timeout(timeoutMs) });
       if (res.ok) {
         const data = await res.json();
-        if (typeof data?.stargazers_count === 'number') stars = data.stargazers_count;
+        if (Number.isFinite(data?.stargazers_count) && data.stargazers_count >= 0) stars = data.stargazers_count;
       }
     } catch {
       /* 由调用方决定回什么 */
     }
     if (stars === null) return null;
     const body = JSON.stringify({ stars, fetched_at: new Date(now()).toISOString() });
-    await Promise.all([cache.put(freshKey, json(body, STARS_FRESH_S)), cache.put(lastGoodKey, json(body, LAST_GOOD_S))]);
+    await Promise.all([cacheResult(cache, freshKey, body, STARS_FRESH_S), cacheResult(cache, lastGoodKey, body, LAST_GOOD_S)]);
     return body;
   };
 
@@ -76,7 +80,7 @@ export async function handleStars(
     return json(await lastGood.text(), 60);
   }
   const body = await refresh();
-  return body ? json(body, STARS_FRESH_S) : json(JSON.stringify({ stars: null }), 60, 503);
+  return body ? json(body, STARS_FRESH_S) : json(JSON.stringify({ stars: null }), null, 503);
 }
 
 /**
@@ -120,8 +124,8 @@ export async function handleVersion(
         if (!version) continue;
         const body = JSON.stringify({ version, source: source.id, fetched_at: new Date(now()).toISOString() });
         await Promise.all([
-          cache.put(freshKey, json(body, VERSION_FRESH_S)),
-          cache.put(lastGoodKey, json(body, LAST_GOOD_S)),
+          cacheResult(cache, freshKey, body, VERSION_FRESH_S),
+          cacheResult(cache, lastGoodKey, body, LAST_GOOD_S),
         ]);
         return body;
       } catch {
@@ -151,12 +155,15 @@ export async function handleVersion(
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
-    if (pathname === '/api/stars' && request.method === 'GET') {
-      return handleStars(request, env, { waitUntil: (p) => ctx.waitUntil(p) });
+    if (pathname !== '/api/stars' && pathname !== '/api/version') return env.ASSETS.fetch(request);
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response(JSON.stringify({ error: 'Method Not Allowed' }), {
+        status: 405, headers: { ...jsonHeaders, allow: 'GET, HEAD', 'cache-control': 'no-store' },
+      });
     }
-    if (pathname === '/api/version' && request.method === 'GET') {
-      return handleVersion(request, env);
-    }
-    return env.ASSETS.fetch(request);
+    const res = pathname === '/api/stars'
+      ? await handleStars(request, env, { waitUntil: (p) => ctx.waitUntil(p) })
+      : await handleVersion(request, env);
+    return request.method === 'HEAD' ? new Response(null, res) : res;
   },
 };

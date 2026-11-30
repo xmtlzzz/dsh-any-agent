@@ -139,7 +139,7 @@ A tree — client → conversation → run → tool calls / approvals — with p
 
 - A **separate process**, so option A's port and lifetime problems do not apply.
 - Binds `127.0.0.1` on a random port; a one-time token is generated at start and put in the printed URL; the `Host` header is checked against DNS rebinding; GET only; a strict CSP.
-- One inline static HTML file, no CDN; data over SSE. Files are polled (`fs.watch` is unreliable on Windows).
+- One inline static HTML file, no CDN; data over SSE. The dashboard polls files while SSE clients are connected. With no subscribers, it reads on the next snapshot request or first connection. It accepts up to 32 streams and drops stalled clients with over 2 MiB queued. The CSP allows the inline script by its SHA-256 hash.
 - Layout: conversations grouped by client on the left; the run timeline in the middle, with a timing bar per tool call and long runs scrolling inside their card; an inspector on the right (overview, token usage, tools, files read/written, approvals).
 
 ### 7.3 Language

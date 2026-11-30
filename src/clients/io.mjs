@@ -62,7 +62,7 @@ export function backupFile(file, stamp, { prune = true } = {}) {
 /** 备份轮转：同一目标只保留最近 N 份（默认 20，DSH_MCP_BACKUP_KEEP 可调）。 */
 export function pruneBackups(file) {
   const raw = Number(process.env.DSH_MCP_BACKUP_KEEP ?? 20);
-  const keep = Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 20;
+  const keep = Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 20;
   try {
     const dir = dirname(file);
     const prefix = basename(file) + '.bak-dsh-';

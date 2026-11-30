@@ -297,13 +297,13 @@ button { font: inherit; color: inherit; }
   let selected = store.get('dsh-live-sel');
   const collapsed = new Set();
   let q = '';
-  let connected = null;
+  let connection = 'connecting';
 
   // ── 界面语言：?lang= > 上次的手动选择 > 浏览器语言 ──
   const I18N = {
     zh: {
       htmlLang: 'zh-CN', switchTo: 'EN', switchLabel: 'Switch to English',
-      connecting: '连接中', live: '实时', reconnecting: '重连中',
+      connecting: '连接中', live: '实时', reconnecting: '重连中', disconnected: '连接已关闭，请重新打开看板链接',
       search: '筛选标题、id、目录', searchLabel: '筛选会话', railLabel: '会话',
       justNow: '刚刚', minAgo: (n) => n + ' 分钟前', hrAgo: (n) => n + ' 小时前', dayAgo: (n) => n + ' 天前',
       STATE: { running: '运行中', queued: '排队中', idle: '空闲', closed: '已释放' },
@@ -340,7 +340,7 @@ button { font: inherit; color: inherit; }
     },
     en: {
       htmlLang: 'en', switchTo: '中', switchLabel: '切换到中文',
-      connecting: 'connecting', live: 'live', reconnecting: 'reconnecting',
+      connecting: 'connecting', live: 'live', reconnecting: 'reconnecting', disconnected: 'Disconnected. Reopen the dashboard link.',
       search: 'Filter by title, id, directory', searchLabel: 'Filter conversations', railLabel: 'Conversations',
       justNow: 'just now', minAgo: (n) => n + ' min ago', hrAgo: (n) => n + ' h ago', dayAgo: (n) => n + ' d ago',
       STATE: { running: 'running', queued: 'queued', idle: 'idle', closed: 'released' },
@@ -399,7 +399,7 @@ button { font: inherit; color: inherit; }
     btn.textContent = L.switchTo;
     btn.setAttribute('aria-label', L.switchLabel);
     btn.title = L.switchLabel;
-    $('conn-txt').textContent = connected === null ? L.connecting : connected ? L.live : L.reconnecting;
+    $('conn-txt').textContent = L[connection];
   }
 
   // 只用 textContent 建 DOM：事件内容来自磁盘文件，绝不当 HTML 解析。
@@ -413,10 +413,11 @@ button { font: inherit; color: inherit; }
   const base = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || p || '';
   function dur(v) {
     if (v === null || v === undefined || !isFinite(v)) return '';
+    v = Math.max(0, v);
     if (v < 1000) return Math.round(v) + 'ms';
-    if (v < 60000) return (v / 1000).toFixed(v < 10000 ? 1 : 0) + 's';
-    const m = Math.floor(v / 60000);
-    return m + 'm' + String(Math.round((v % 60000) / 1000)).padStart(2, '0') + 's';
+    if (v < 59500) return (v / 1000).toFixed(v < 10000 ? 1 : 0) + 's';
+    const seconds = Math.round(v / 1000);
+    return Math.floor(seconds / 60) + 'm' + String(seconds % 60).padStart(2, '0') + 's';
   }
   function ago(ts) {
     if (!ts) return '';
@@ -522,10 +523,10 @@ button { font: inherit; color: inherit; }
   function rel(txt, cwd) {
     if (!txt || !cwd) return txt || '';
     const root = String(cwd).replace(/[\\/]+$/, '');
-    let out = String(txt);
-    for (const sep of ['\\', '/']) out = out.split(root + sep).join('');
-    out = out.split(root).join('.');
-    return out;
+    if (!root) return String(txt);
+    const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const prefix = new RegExp(escaped + String.raw`(?:([\\/])|(?=$|[\s"'\x60)\]}:,;]))`, 'g');
+    return String(txt).replace(prefix, (_, sep) => sep ? '' : '.');
   }
 
   function spanRow(it, run, t0, total, cwd) {
@@ -574,7 +575,7 @@ button { font: inherit; color: inherit; }
     const start = t(it.at);
     if (!isFinite(t0) || !isFinite(start) || !(total > 0)) return tr;
     const end = it.elapsed_ms != null ? start + it.elapsed_ms : run.status === 'running' ? Date.now() : t(it.last_at) || start;
-    const left = Math.max(0, Math.min(100, ((start - t0) / total) * 100));
+    const left = Math.max(0, Math.min(99.2, ((start - t0) / total) * 100));
     const width = Math.max(0.8, Math.min(100 - left, ((end - start) / total) * 100));
     const b = h('b');
     b.style.left = left + '%';
@@ -949,9 +950,12 @@ button { font: inherit; color: inherit; }
     c.lastElementChild.textContent = text;
   }
   const es = new EventSource('/events?t=' + encodeURIComponent(token));
-  es.onopen = () => { connected = true; setConn(true, L.live); };
+  es.onopen = () => { connection = 'live'; setConn(true, L.live); };
   es.onmessage = (e) => { try { view = JSON.parse(e.data); } catch { return; } render(); };
-  es.onerror = () => { connected = false; setConn(false, L.reconnecting); };
+  es.onerror = () => {
+    connection = es.readyState === EventSource.CLOSED ? 'disconnected' : 'reconnecting';
+    setConn(false, L[connection]);
+  };
   setInterval(render, 15000);
 })();
 </script>

@@ -12,6 +12,13 @@
 
 ## [Unreleased]
 
+## [0.8.4] — 2026-11-30
+
+- ACP 与 MCP 传输缓冲区设有上限，同一会话的并发恢复合并为一次。隔离与标记清理保留归属证据，后台插话返回回执，工作树操作校验目标，MCP 工具说明与实际行为对齐。
+- 工作区清理校验路径与存储结构。修复 YAML 配置往返读写，扩展凭据脱敏，首次创建配置时清除密钥并检查归属。Windows 支持本地化的 RSS 输出并过滤 PATH，同时收紧空环境变量、ASAR 探测、ID 与 stdio 帧的处理。
+- 安装时保留 JSONC 注释与 TOML 多行环境变量。安装和还原在选择文件前校验参数，还原命令的各退出路径均支持 JSON，强制写入保留私有文件权限。
+- 实时看板空闲时按需读取，限制事件流连接数，并通过脚本哈希实施 CSP。Windows 可打开带完整查询参数的看板地址。官网 API 支持 HEAD，返回正确的方法错误与安全响应头，缓存写入失败仍能返回上游结果。Docker 镜像内置 `procps` 以校验进程启动时间。
+
 ## [0.8.3] — 2026-11-27
 
 - 多个 Windows 进程并发更新注册表时，检查和释放锁遇到 NTFS 共享冲突会重试。启动清理会跳过正忙的暂存目录，继续回收其他遗留目录。
@@ -1319,7 +1326,8 @@
 - DSH profile 故意仍然叫 `dsh-mcp`，`DSH_MCP_*` 环境变量和 `# dsh-mcp:managed` 标记行也一样。这些都是已经落盘的
   标识符：改名会让现有的 profile、会话和客户端配置失联。产品名变了，磁盘上的契约没变。见 README 的常见问题。
 
-[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.3...HEAD
+[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.4...HEAD
+[0.8.4]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.0...v0.8.1

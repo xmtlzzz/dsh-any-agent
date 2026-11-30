@@ -104,6 +104,7 @@ test('stars: with nothing cached, gives up on a hanging GitHub before the browse
 test('stars: with nothing cached and GitHub down, answers 503 with stars null', async () => {
   const res = await handleStars(req(), {}, { fetchImpl: async () => { throw new Error('down'); }, cache: fakeCache() });
   assert.equal(res.status, 503);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
   assert.equal((await res.json()).stars, null);
 });
 
@@ -114,6 +115,36 @@ test('stars: a GITHUB_TOKEN secret is sent when set', async () => {
   const none = [];
   await handleStars(req(), {}, { fetchImpl: github(1, none), cache: fakeCache() });
   assert.equal(none[0].init.headers.authorization, undefined);
+});
+
+test('API routes provide matching GET and HEAD headers and reject other methods', async (t) => {
+  const cache = fakeCache();
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ stargazers_count: 3, version: '1.2.3' }));
+  const previous = globalThis.caches;
+  globalThis.caches = { default: cache };
+  try {
+    for (const path of ['/api/stars', '/api/version']) {
+      const get = await worker.fetch(req(path), {});
+      const head = await worker.fetch(new Request(req(path), { method: 'HEAD' }), {});
+      assert.equal(head.status, 200);
+      assert.equal(head.body, null);
+      assert.deepEqual([...head.headers], [...get.headers]);
+      assert.equal(get.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(get.headers.get('cross-origin-resource-policy'), 'same-origin');
+      assert.equal(get.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+      const post = await worker.fetch(new Request(req(path), { method: 'POST' }), {});
+      assert.equal(post.status, 405);
+      assert.equal(post.headers.get('allow'), 'GET, HEAD');
+    }
+  } finally { if (previous === undefined) delete globalThis.caches; else globalThis.caches = previous; }
+});
+
+test('a cache write failure preserves successful upstream responses', async () => {
+  const cache = { ...fakeCache(), async put() { throw Error('unavailable'); } };
+  const stars = await handleStars(req(), {}, { cache, fetchImpl: github(12) });
+  const version = await handleVersion(req('/api/version'), {}, { cache, fetchImpl: async () => Response.json({ version: '1.2.3' }) });
+  assert.equal((await stars.json()).stars, 12);
+  assert.equal((await version.json()).version, '1.2.3');
 });
 
 test('worker: every other path goes to the static assets', async () => {

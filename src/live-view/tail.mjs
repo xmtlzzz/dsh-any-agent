@@ -3,7 +3,7 @@
  */
 
 import { closeSync, existsSync, openSync, readSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { LIVE_FILE } from '../live.mjs';
 import { readRegistry } from '../registry.mjs';
 import { LiveState, parseEvent, splitLines } from './state.mjs';
@@ -84,10 +84,12 @@ export class LiveTail {
     for (const id of [...this.state.convs.keys()]) {
       if (!present.has(id)) {
         this.state.removeConv(id);
-        this.files.delete(join(this.dir, id, LIVE_FILE));
         this.titles.delete(id);
         changed = true;
       }
+    }
+    for (const file of this.files.keys()) {
+      if (!present.has(basename(dirname(file)))) this.files.delete(file);
     }
     for (const id of names) {
       const file = join(this.dir, id, LIVE_FILE);
@@ -98,7 +100,11 @@ export class LiveTail {
         const old = `${file}.1`;
         if (existsSync(old)) {
           const oldTrack = { offset: 0, rest: Buffer.alloc(0) };
-          if (this.#readFrom(old, oldTrack)) changed = true;
+          let prev;
+          do {
+            prev = oldTrack.offset;
+            if (this.#readFrom(old, oldTrack)) changed = true;
+          } while (oldTrack.offset > prev);
         }
       }
       if (this.#readFrom(file, track, true)) changed = true;
@@ -116,7 +122,7 @@ export class LiveTail {
     if (this.stateFile) {
       try {
         const doc = readRegistry(this.stateFile);
-        for (const c of doc?.conversations ?? []) if (c?.id && typeof c.titleHint === 'string') hints.set(c.id, c.titleHint);
+        for (const c of doc?.conversations ?? []) if (c?.id && typeof c.titleHint === 'string' && c.titleHint) hints.set(c.id, c.titleHint);
       } catch {}
     }
     let changed = false;

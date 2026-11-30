@@ -14,8 +14,8 @@
  * 全废 —— 所以第 9 组会把写进配置的那条命令真的执行一遍。
  */
 
-import { chmodSync, readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { chmodSync, copyFileSync, readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { join, dirname, relative } from 'node:path';
 import { platform } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -406,6 +406,19 @@ console.log('\n[11] repair refreshes the launch fields without replacing existin
   } finally { removeSandbox(home); }
 }
 
+{
+  const file = '.codex/config.toml';
+  const original = '[model_providers.example]\nname = "example"\r\n';
+  const home = sandbox({ [file]: original });
+  try {
+    const installed = runSetup(home, ['--only=codex', '--yes']);
+    const result = readFileSync(join(home, file), 'utf8');
+    const removed = runSetup(home, ['--only=codex', '--remove', '--yes']);
+    check('Codex install and uninstall preserve mixed line endings in neighboring settings',
+      installed.code === 0 && result.startsWith(original) && removed.code === 0 && readFileSync(join(home, file), 'utf8') === original);
+  } finally { removeSandbox(home); }
+}
+
 for (const header of ['[projects."D:/app/[slug]"]', "[[projects.'D:/app/[slug]']]"]) {
   const neighbor = header + ' # project settings\r\ntrust_level = "trusted"\r\n';
   const file = '.codex/config.toml';
@@ -467,6 +480,43 @@ for (const text of [
       after.includes('keep comment') && parsed.mcpServers.other.command === 'ok' &&
       !('dsh-any-agent' in parsed.mcpServers) && ('last' in parsed.mcpServers) === text.includes('"last"'));
   } finally { removeSandbox(home); }
+}
+
+{
+  const file = '.cursor/mcp.json';
+  const home = sandbox({ [file]: '{}' });
+  const restore = (...args) => spawnSync(NODE, [join(HERE, '../bin/restore.mjs'), '--home=' + home, ...args, '--json'], {
+    encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home },
+  });
+  try {
+    for (const args of [['--only'], ['--clients='], ['--only=,'], ['--permission', '--yes'], ['--home='], ['--remvoe'], ['--dryrun'], ['cursor']]) {
+      const result = runSetup(home, ['--yes', ...args, '--json']);
+      const error = JSON.parse(result.out);
+      check('setup rejects ' + args.join(' '), result.code === 2 && !error.ok && error.mode === 'error' && Boolean(error.error));
+    }
+    check('invalid setup flags preserve every target', readFileSync(join(home, file), 'utf8') === '{}' && !backupsIn(join(home, '.cursor')).length);
+    for (const args of [['--file'], ['--stamp='], ['--home', '--latest'], ['--dryrun'], ['extra']]) {
+      const result = restore('--latest', ...args);
+      check('restore rejects ' + args.join(' '), result.status === 2 && Boolean(JSON.parse(result.stdout).error));
+    }
+    const empty = restore('--latest', '--dry-run');
+    check('empty restore preview emits a JSON result', empty.status === 0 &&
+      JSON.stringify(JSON.parse(empty.stdout)) === '{"ok":true,"dryRun":true,"results":[]}');
+    const apply = runSetup(home, ['--home=' + home, '--clients=cursor', '--permission=read-only', '--yes', '--json']);
+    const backup = JSON.parse(apply.out).clients.find(c => c.id === 'cursor').backup;
+    check('equals syntax applies to the selected client', apply.code === 0 &&
+      readJson(join(home, file)).mcpServers['dsh-any-agent'].env.DSH_MCP_PERMISSION === 'read-only');
+    chmodSync(join(home, file), 0o400);
+    const path = relative(process.cwd(), backup);
+    const r = restore('--file=' + (platform() === 'win32' ? path.toUpperCase() : path));
+    check('relative backup restores read-only target and preserves its mode', r.status === 0 &&
+      !(statSync(join(home, file)).mode & 0o200) && readFileSync(join(home, file), 'utf8') === '{}');
+    const prefix = backup.split('.bak-dsh-').pop().slice(0, 4);
+    copyFileSync(backup, backup + '-2');
+    const ambiguous = restore('--stamp=' + prefix);
+    check('ambiguous stamp refuses to restore a target twice', ambiguous.status === 1 && Boolean(JSON.parse(ambiguous.stdout).error) &&
+      backupsIn(join(home, '.cursor')).filter(name => name.includes('pre-restore-')).length === 1);
+  } finally { chmodSync(join(home, file), 0o600); removeSandbox(home); }
 }
 
 console.log('\n===== setup regression: passed ' + passed + ', failed ' + failed + ' =====');

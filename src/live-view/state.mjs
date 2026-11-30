@@ -276,11 +276,14 @@ export class LiveState {
         if (r) {
           const t = cleanTokens(ev.tokens);
           if (t) r.tokens = t;
-          if (ev.context && Number.isFinite(ev.context.window)) r.context = { used: ev.context.used ?? 0, window: ev.context.window };
         }
         const s = cleanTokens(ev.session_tokens);
         if (s) c.session_tokens = s;
-        if (ev.context && Number.isFinite(ev.context.window)) c.context = { used: ev.context.used ?? 0, window: ev.context.window };
+        if (Number.isFinite(ev.context?.window) && ev.context.window > 0) {
+          const used = Number.isFinite(ev.context.used) && ev.context.used > 0 ? ev.context.used : 0;
+          c.context = { used, window: ev.context.window };
+          if (r) r.context = c.context;
+        }
         break;
       }
       case 'interject': {

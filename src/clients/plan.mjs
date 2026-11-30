@@ -121,7 +121,7 @@ export function applyClient(plan, ctx, stamp) {
     }
     try {
       originalMode = statSync(plan.path).mode;
-      chmodSync(plan.path, 0o644);
+      chmodSync(plan.path, (originalMode & 0o7777) | 0o200);
     } catch (e) {
       return { ...plan, status: 'failed', changed: false, summary: 'could not clear the read-only bit: ' + e.message };
     }

@@ -57,7 +57,8 @@ if (has('--help') || has('-h')) {
 }
 const flags = new Set(['--list', '--backfill', '--include-temp', '--prune-temp', '--prune-empty', '--purge-test-sessions', '--dry-run']);
 const invalid = argv.find(arg => {
-  if (arg.startsWith('--ids=')) return arg.slice('--ids='.length).split(',').some(id => !id.trim());
+  if (arg === '--include-temp') return !has('--backfill');
+  if (arg.startsWith('--ids=')) return !has('--purge-test-sessions') || arg.slice('--ids='.length).split(',').some(id => !id.trim());
   return !flags.has(arg);
 });
 if (invalid !== undefined) {
@@ -81,11 +82,18 @@ if (has('--purge-test-sessions')) {
   console.log(L(`${flag}清理测试会话：${res.count} 个`, `${flag}Test sessions selected for cleanup: ${res.count}`));
   for (const v of res.victims) {
     console.log(`  - ${v.id}  [${v.reason}]${v.origin ? ` origin=${v.origin}` : ''}  cwd=${v.cwd}`);
-    if (v.error) console.log(L(`      ⚠️ 删除失败: ${v.error}`, `      Removal failed: ${v.error}`));
+    if (v.error) {
+      console.error(L(`删除失败 ${v.id}: ${v.error}`, `Removal failed for ${v.id}: ${v.error}`));
+      process.exitCode = 1;
+    }
+  }
+  for (const error of full.project?.errors ?? []) {
+    console.error(error);
+    process.exitCode = 1;
   }
   for (const s of res.skipped ?? []) console.log(L(`  ✗ 拒绝 ${s.id}：${s.reason}  cwd=${s.cwd}`, `  Skipped ${s.id}: ${s.reason}  cwd=${s.cwd}`));
   if (!res.count) console.log(L('  （没有命中任何会话）', 'No matching sessions.'));
-  if (!dryRun) console.log(L('  已同步清掉这些会话的投影缓存、工作区登记、墓碑与本项目 per-run 数据', 'Removed associated projection caches, workspace entries, tombstones and run data.'));
+  if (!dryRun && !process.exitCode) console.log(L('  已同步清掉这些会话的投影缓存、工作区登记、墓碑与本项目 per-run 数据', 'Removed associated projection caches, workspace entries, tombstones and run data.'));
   if (full.orphans) console.log(L(`${flag}  投影缓存测试孤儿：${full.orphans.count} 个`, `${flag}  Orphaned test projection caches: ${full.orphans.count}`));
   console.log('');
 }

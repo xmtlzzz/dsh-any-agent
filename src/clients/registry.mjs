@@ -61,7 +61,7 @@ export function resolveDirs(homeOverride) {
     : (process.env.HOME || process.env.USERPROFILE);
   const home = homeOverride ? resolve(homeOverride) : (envHome ? resolve(envHome) : homedir());
   let appData;
-  if (homeOverride || !process.env.APPDATA) {
+  if (homeOverride || !IS_WIN || !process.env.APPDATA) {
     appData = IS_WIN
       ? join(home, 'AppData', 'Roaming')
       : (IS_MAC ? join(home, 'Library', 'Application Support') : join(home, '.config'));
@@ -77,18 +77,16 @@ function jsonClient(id, label, shape, containerKey, pathOf) {
 export function existingShapeMode(client, file) {
   if (client.shape !== 'zed' || !existsSync(file)) return undefined;
   try {
-    const { raw } = readConfigFile(file);
-    const root = scanJson(raw);
+    const { text } = readConfigFile(file);
+    const root = scanJson(text);
+    if (root.type !== 'object') return undefined;
     const cont = root.entries.find((e) => e.key === client.containerKey);
     if (!cont || cont.value.type !== 'object') return undefined;
     const ours = cont.value.entries.find((e) => e.key === ENTRY_NAME);
     if (!ours || ours.value.type !== 'object') return undefined;
-    const front = raw.slice(ours.value.start, ours.value.end);
-    const cmdIdx = front.indexOf('"command"');
-    if (cmdIdx < 0) return undefined;
-    const afterCmd = front.slice(cmdIdx + 9).trimStart();
-    if (afterCmd.startsWith(':') && afterCmd.slice(1).trimStart().startsWith('"')) return 'flat';
-    return 'nested';
+    const command = ours.value.entries.find((e) => e.key === 'command');
+    if (!command) return undefined;
+    return command.value.type === 'string' ? 'flat' : 'nested';
   } catch { return undefined; }
 }
 

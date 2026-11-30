@@ -6,6 +6,11 @@ import { ENTRY_NAME, IS_WIN, managedEnvKey } from './io.mjs';
 import { detectEol, stripWs } from './jsonc.mjs';
 
 const TOML_STRING = String.raw`(?:"(?:[^"\\]|\\.)*"|'[^']*')`;
+// A closing triple delimiter can include up to two literal quotes.
+const TOML_TRIPLE = String.raw`(?:"""(?:\\.|(?!""")[^\\])*"{3,5}|'''(?:(?!''')[\s\S])*'{3,5})`;
+const TOML_VALUE_STRING = `(?:${TOML_TRIPLE}|(?!"""|''')${TOML_STRING})`;
+const INLINE_TOKEN = new RegExp(TOML_VALUE_STRING + '|' + String.raw`[{},[\]#'"]`, 'g');
+const ENV_STRING = new RegExp(String.raw`^\s*${TOML_VALUE_STRING}\s*(?:#.*)?$`);
 const TOML_KEY = `(?:[A-Za-z0-9_-]+|${TOML_STRING})`;
 const TOML_TABLE_NAME = String.raw`${TOML_KEY}(?:\s*\.\s*${TOML_KEY})*`;
 const TOML_HEADER = new RegExp(String.raw`^\s*\[\s*(${TOML_TABLE_NAME})\s*\]\s*(?:#.*)?$`);
@@ -94,7 +99,12 @@ function findTomlRanges(lines) {
     const path = [...table, ...tomlKeys(field[1])];
     if (path[0] !== 'mcp_servers') continue;
     if (table.length === 1 && path.length === 2 && path[1] === ENTRY_NAME) {
-      ranges.push({ start: k, end: k + 1, inline: true });
+      try {
+        inlineTomlFields(lines[k].slice(field[0].length));
+        ranges.push({ start: k, end: k + 1, inline: true });
+      } catch {
+        unsupported ??= 'incomplete or unsupported inline table on line ' + (k + 1);
+      }
     } else if (path[1] === ENTRY_NAME) unsupported ??= 'dotted key on line ' + (k + 1);
     else if (path.length === 1) unsupported ??= 'inline mcp_servers table on line ' + (k + 1);
   }
@@ -115,30 +125,33 @@ function inlineTomlFields(raw) {
   const first = raw.indexOf('{');
   if (first < 0 || raw.slice(0, first).trim()) throw new Error('expected an inline TOML environment; use --repair or --reset-env');
   let start = first + 1;
-  let depth = 0;
+  const closers = [];
   const fields = [];
-  for (const token of raw.slice(start).matchAll(/"(?:[^"\\]|\\.)*"|'[^']*'|[{},[\]#]/g)) {
+  for (const token of raw.slice(start).matchAll(INLINE_TOKEN)) {
     const symbol = token[0];
     const index = first + 1 + token.index;
-    if (symbol === '#' || (symbol === ']' && depth === 0)) break;
-    if (!depth && (symbol === ',' || symbol === '}')) {
+    if (symbol === '"' || symbol === "'" || symbol === '#') break;
+    if (!closers.length && (symbol === ',' || symbol === '}')) {
       const field = raw.slice(start, index).trim();
       if (field) {
         const match = TOML_ASSIGNMENT.exec(field);
         if (!match) break;
         fields.push({ keys: tomlKeys(match[1]), raw: field, value: field.slice(match[0].length) });
       }
-      if (symbol === '}') return fields;
+      if (symbol === '}') {
+        if (!/^\s*(?:#.*)?$/.test(raw.slice(index + 1))) break;
+        return fields;
+      }
       start = index + 1;
-    } else if (symbol === '[' || symbol === '{') depth++;
-    else if (symbol === ']' || symbol === '}') depth--;
+    } else if (symbol === '[' || symbol === '{') closers.push(symbol === '[' ? ']' : '}');
+    else if ((symbol === ']' || symbol === '}') && symbol !== closers.pop()) break;
   }
   throw new Error('cannot preserve the inline TOML environment; use --repair or --reset-env');
 }
 
 function assertTomlEnvString(value, allowMultiline = false) {
   if (allowMultiline && /^\s*(?:"""|''')/.test(value)) return;
-  if (!/^\s*(?:"(?:[^"\\]|\\.)*"|'[^']*')\s*(?:#.*)?$/.test(value)) {
+  if (!ENV_STRING.test(value)) {
     throw new Error('expected a string for the TOML environment key; use --repair or --reset-env');
   }
 }
@@ -146,24 +159,29 @@ function assertTomlEnvString(value, allowMultiline = false) {
 function copyTomlEnv(block, lines, ranges, envPolicy) {
   const mask = multilineMask(lines);
   const envStart = block.findIndex((l) => l.trim() === `[mcp_servers.${ENTRY_NAME}.env]`);
-  const upsert = (key, raw) => {
+  const upsert = (key, span) => {
+    const continuation = multilineMask(block);
     const norm = IS_WIN ? key.toUpperCase() : key;
     const idx = envStart >= 0
       ? block.findIndex((line, pos) => {
-        if (pos <= envStart) return false;
+        if (pos <= envStart || continuation[pos]) return false;
         const m = TOML_ASSIGNMENT.exec(line);
         if (!m) return false;
         const ks = tomlKeys(m[1]);
         return ks.length === 1 && (IS_WIN ? ks[0].toUpperCase() : ks[0]) === norm;
       })
       : -1;
-    if (idx >= 0) block[idx] = raw;
-    else block.push(raw);
+    if (idx < 0) block.push(...span);
+    else {
+      let end = idx + 1;
+      while (continuation[end]) end++;
+      block.splice(idx, end - idx, ...span);
+    }
   };
   const copy = (key, raw, value) => {
     if (managedEnvKey(key, envPolicy)) return;
     assertTomlEnvString(value);
-    upsert(key, raw);
+    upsert(key, [raw]);
   };
   const copyField = ({ keys, value }) => {
     if (keys[0] !== 'env') return;
@@ -184,7 +202,6 @@ function copyTomlEnv(block, lines, ranges, envPolicy) {
       continue;
     }
     let keep = false;
-    let activeKey = null;
     for (let i = r.start + 1; i < r.end; i++) {
       const field = !mask[i] && TOML_ASSIGNMENT.exec(lines[i]);
       if (field) {
@@ -195,10 +212,11 @@ function copyTomlEnv(block, lines, ranges, envPolicy) {
         }
         if (r.env && keys.length !== 1) throw new Error('nested TOML environment; use --repair or --reset-env');
         keep = r.env && !managedEnvKey(keys[0], envPolicy);
-        activeKey = keep ? keys[0] : null;
         if (keep) {
           assertTomlEnvString(lines[i].slice(field[0].length), true);
-          upsert(activeKey, lines[i]);
+          const start = i;
+          while (i + 1 < r.end && mask[i + 1]) i++;
+          upsert(keys[0], lines.slice(start, i + 1));
           continue;
         }
       }
@@ -222,19 +240,10 @@ export function editTomlBlock(text, block, { preserveEnv = false, replaceBin = f
     );
   }
   const hadOurs = ranges.length > 0;
-  const finish = (outLines) => (outLines.length ? outLines.join(eol) : '') + trailing;
+  if (block === null && !hadOurs) return { changed: false, text };
 
-  if (block === null) {
-    if (!hadOurs) return { changed: false, text };
-    const kept = lines.slice();
-    for (const r of trimRanges(kept, ranges)) kept.splice(r.start, r.end - r.start);
-    while (kept.length && kept[kept.length - 1].trim() === '') kept.pop();
-    const out = finish(kept);
-    return { changed: out !== text, text: out };
-  }
-
-  const blockLines = block.split('\n');
-  if (hadOurs) {
+  const blockLines = block === null ? [] : block.split('\n');
+  if (hadOurs && block !== null) {
     if (preserveEnv) copyTomlEnv(blockLines, lines, ranges, { replaceBin, replaceDaemon });
     const keyLines = (ls) => ls.filter((l) => !COMMENT_OR_BLANK.test(l));
     const current = ranges.flatMap((r) => lines.slice(r.start, r.end));
@@ -243,11 +252,15 @@ export function editTomlBlock(text, block, { preserveEnv = false, replaceBin = f
     }
   }
 
-  const kept = lines.slice();
-  for (const r of trimRanges(kept, ranges)) kept.splice(r.start, r.end - r.start);
+  // Keep each untouched line's separator. A config may use both LF and CRLF.
+  const endings = body.match(/\r?\n/g) ?? [];
+  const kept = lines.map((line, i) => line + (endings[i] ?? ''));
+  for (const r of trimRanges(lines, ranges)) kept.splice(r.start, r.end - r.start);
   while (kept.length && kept[kept.length - 1].trim() === '') kept.pop();
-  const out = finish(kept.length ? kept.concat([''], blockLines) : blockLines.slice());
-  return { changed: true, text: out };
+  const before = kept.join('').replace(/\r?\n$/, '');
+  const separator = kept.length && blockLines.length ? eol + eol : '';
+  const out = before + separator + blockLines.join(eol) + trailing;
+  return { changed: out !== text, text: out };
 }
 
 const TOML_LAUNCH_FIELD = /^(\s*(?:"(command|args)"|'(command|args)'|(command|args))\s*=\s*)(.*)$/;

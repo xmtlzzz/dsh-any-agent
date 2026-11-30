@@ -5,51 +5,51 @@ name: tests
 # This project's suite has two halves, and only one of them can run here.
 #
 #   OFFLINE (runs in CI)
-#     smoke             protocol + instructions length cap, no DSH   40 checks
-#     line-decoder      UTF-8 chunk boundaries          4 checks
-#     progress          MCP progress notifications     16 checks
-#     guards            env-var edge cases            43 checks
-#     dsh-locate        DSH auto-discovery (asar)     31 checks
+#     smoke             protocol + instructions length cap, no DSH   42 checks
+#     line-decoder      UTF-8 chunk boundaries          7 checks
+#     progress          MCP progress notifications     18 checks
+#     guards            env-var edge cases            46 checks
+#     dsh-locate        DSH auto-discovery (asar)     36 checks
 #     prune             sentinel retention            11 checks
-#     approval-details  credential redaction          44 checks
-#     failure-terminal  terminal state on failure     10 checks
-#     shared-host       shared process host           50 checks
-#     resume-retry      cold-resume timeout retry     65 checks (fake ACP server)
-#     dispatch-tools    dispatch surface              89 checks (85 off Windows)
-#     read-cursor       dsh_read cursor + answer      26 checks
-#     sentinel-redaction sentinel disk hygiene        28 checks
-#     live-events       live event stream, write side  52 checks
-#     live-view         watch / dashboard viewers      83 checks
+#     approval-details  credential redaction          47 checks
+#     failure-terminal  terminal state on failure     13 checks
+#     shared-host       shared process host           57 checks
+#     resume-retry      cold-resume timeout retry     72 checks (fake ACP server)
+#     dispatch-tools    dispatch surface              91 checks (87 off Windows)
+#     read-cursor       dsh_read cursor + answer      27 checks
+#     sentinel-redaction sentinel disk hygiene        67 checks
+#     live-events       live event stream, write side  53 checks
+#     live-view         watch / dashboard viewers      101 checks
 #     release-notes     Release notes from CHANGELOG   12 checks
-#     review            caller review tickets        71 checks
-#     forget-tombstone  forget is terminal            25 checks
-#     bootstrap-profile zero-dependency bootstrap     42 checks
-#     workspace-safety  data-loss boundaries          25 checks
-#     residue-purge     test residue cleanup, sandboxed 162 checks
-#     permission-adopt  no silent privilege escalation 26 checks
+#     review            caller review tickets        73 checks
+#     forget-tombstone  forget is terminal            30 checks
+#     bootstrap-profile zero-dependency bootstrap     50 checks
+#     workspace-safety  data-loss boundaries          42 checks
+#     residue-purge     test residue cleanup, sandboxed 164 checks
+#     permission-adopt  no silent privilege escalation 28 checks
 #     state-safety      state/sentinel/lock storage   63 checks
-#     workspace-snapshot workspace_changed full fingerprint  32 checks
-#     watchdog          turn watchdog (stall / max duration)  33 checks
-#     worktree          isolation=worktree sessions      31 checks
-#     daemon            DSH_MCP_DAEMON=1 resident process  33 checks
+#     workspace-snapshot workspace_changed full fingerprint  33 checks
+#     watchdog          turn watchdog (stall / max duration)  41 checks
+#     worktree          isolation=worktree sessions      32 checks
+#     daemon            DSH_MCP_DAEMON=1 resident process  37 checks
 #     run-recovery      interrupted-turn sentinels   33 checks
 #     contract          tool surface + sentinel shape snapshot  13 checks
-#     update-check      dsh_doctor npm version check (fake fetch)  22 checks
+#     update-check      dsh_doctor npm version check (fake fetch)  23 checks
 #     sandbox-guard     real HOME is never a sandbox   21 checks
 #     commit-script     commit via stdin, no temp    26 checks
 #     test-counts       report parser + docs sync     92 checks
 #     roots             cwd from MCP roots            18 checks
 #     workspace-titles  home/root cwd guard, title_hint 19 checks (17 off Windows)
-#     setup             client config writer          81 checks
+#     setup             client config writer          100 checks
 #     removal-scope     --remove only touches its own   61 checks
-#     config-safety     in-place edits, format        449 checks
+#     config-safety     in-place edits, format        458 checks
 #     real-configs      real config round-trip        skips without client fixtures
 #     package-check     publishability                16 checks
 #     lint              static checks (npm run lint)  syntax, imports, exports, unused
 #     lint (selftest)   scripts/lint.mjs regression   23 checks
 #     package job       pack -> install -> --version
 #     docker job        docker build -> --version -> MCP initialize
-#     website job       build + 45 site/a11y/worker tests + bilingual pages
+#     website job       build + 61 site/a11y/worker tests + bilingual pages
 #
 #     These load modules and touch the filesystem: no DSH, no model, no
 #     credentials.

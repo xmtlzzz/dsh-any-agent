@@ -3,10 +3,12 @@
  */
 import fs, { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { createHash } from 'node:crypto';
 import { mock } from 'node:test';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { request } from 'node:http';
+import { once } from 'node:events';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -16,7 +18,7 @@ process.env.DSH_HOME = join(root, 'home');
 process.env.DSH_MCP_STATE = join(root, 'state.json');
 process.env.DSH_MCP_LIVE_DIR = liveDir;
 
-const { LiveState, LiveTail, splitLines, parseEvent, renderText, writerPid, displayWidth, clipLine, layoutFrame, diffFrame, fmtTokens, cacheHitRate, detectLang, TEXT } = await import(
+const { LiveState, LiveTail, splitLines, parseEvent, renderText, relToCwd, writerPid, displayWidth, clipLine, layoutFrame, diffFrame, fmtTokens, cacheHitRate, detectLang, TEXT } = await import(
   '../src/live-view.mjs'
 );
 const { startDashboard } = await import('../src/live-dashboard.mjs');
@@ -128,6 +130,11 @@ try {
       const t = u.view({ alive: () => true }).groups.flatMap((g) => g.conversations).find((x) => x.id === 'c4').runs[0].tokens;
       return t.input === 0 && t.output === 0;
     });
+    u.apply(ev('c4', 'usage', { run: 'r1', context: { used: 'bad', window: 200 } }));
+    u.apply(ev('c4', 'usage', { run: 'r1', context: { used: 3, window: -1 } }));
+    const ctx = u.convs.get('c4').context;
+    check('invalid context windows are ignored and invalid usage becomes zero', () =>
+      ctx.window === 200 && ctx.used === 0 && u.convs.get('c4').runs[0].context.used === 0);
     check('fmtTokens / 缓存命中率', () => fmtTokens(950) === '950' && fmtTokens(7256) === '7.3k' && fmtTokens(133451) === '133k' && fmtTokens(2835200) === '2.84M' && Math.abs(cacheHitRate({ input: 100, cache_read: 300, cache_write: 0, output: 1 }) - 0.75) < 1e-9);
     check('未知事件类型不报错', () => {
       d.apply(ev('c2', 'from.the.future', { run: 'r9' }));
@@ -169,11 +176,20 @@ try {
     tail.poll();
     check('滚动后继续读新文件', () => tail.view({ alive: () => true }).groups[0].conversations[0].runs[0].status === 'done');
     const fresh = new LiveTail(liveDir);
+    const readOld = fs.readSync;
+    const partial = mock.method(fs, 'readSync', (fd, buf, off, len, pos) => readOld(fd, buf, off, Math.min(23, len), pos));
+    syncBuiltinESMExports();
+    try { fresh.poll(); } finally { partial.mock.restore(); syncBuiltinESMExports(); }
     fresh.poll();
     const fr = fresh.view({ alive: () => true }).groups[0].conversations[0].runs[0];
     check('新查看器先读 .1 旧档再读新文件，时间线完整', () => fr.items.length === 3 && fr.status === 'done');
     rmSync(join(liveDir, 'c-tail'), { recursive: true, force: true });
     check('会话目录被删（forget）后从视图移除', () => tail.poll() === true && tail.view().totals.conversations === 0);
+    mkdirSync(join(liveDir, 'empty'));
+    tail.poll();
+    rmSync(join(liveDir, 'empty'), { recursive: true });
+    tail.poll();
+    check('deleted empty directories release their cursors', () => tail.files.size === 0);
     const none = new LiveTail(join(root, 'missing'));
     check('目录不存在时安静为空', () => none.poll() === false && none.view().totals.conversations === 0);
 
@@ -216,6 +232,11 @@ try {
   console.log('\n[4b] 原地刷新：列宽、截断、逐行 diff、标题优先级');
   {
     check('中文按 2 列、ASCII 按 1 列、颜色序列不占宽', () => displayWidth('ab中文') === 6 && displayWidth('\x1b[32m✓\x1b[0m ok') === 4);
+    check('root and similarly named sibling paths stay intact', () => relToCwd('/etc/hosts', '/') === '/etc/hosts' &&
+      relToCwd('/home/u/app-docs/a /home/u/app /home/u/app/a', '/home/u/app') === '/home/u/app-docs/a . a');
+    const times = new LiveState();
+    times.apply(ev('clock', 'run.end', { run: 'r', status: 'done', duration_ms: 119600 }));
+    check('duration rounding carries into minutes', () => renderText(times.view()).includes('2m0s'));
     const clipped = clipLine('\x1b[2m在当前目录做一个简易的页面 index.html\x1b[0m', 12);
     check('截断后可见宽度不超过列数，结尾是 … 且复位颜色', () => displayWidth(clipped) <= 12 && clipped.endsWith('…\x1b[0m') && clipped.startsWith('\x1b[2m'));
     check('短行原样返回', () => clipLine('abc', 10) === 'abc');
@@ -234,7 +255,9 @@ try {
     appendFileSync(join(tdir, 'c-t', 'events.jsonl'), line(ev('c-t', 'conv.open', { title_hint: '简易交互式单页 HTML' })));
     mkdirSync(join(tdir, 'c-u'), { recursive: true });
     appendFileSync(join(tdir, 'c-u', 'events.jsonl'), line(ev('c-u', 'run.start', { run: 'r' })));
-    const tt = new LiveTail(tdir, { readTitle: () => '在当前目录做一个简易的、可' });
+    const stateFile = join(root, 'hint-registry.json');
+    writeFileSync(stateFile, JSON.stringify({ conversations: [{ id: 'c-t', cwd: root, titleHint: '' }] }));
+    const tt = new LiveTail(tdir, { stateFile, readTitle: () => '在当前目录做一个简易的、可' });
     tt.poll();
     const byId = Object.fromEntries(tt.view({ alive: () => true }).groups.flatMap((g) => g.conversations).map((c) => [c.id, c.title]));
     check('有 title_hint 时用它，不用 DSH 截断标题', () => byId['c-t'] === '简易交互式单页 HTML');
@@ -294,6 +317,18 @@ try {
       }
     }
     const { runWatch, runDashboard } = await import('../src/live-cli.mjs');
+    for (const flags of [['--once', 'c-watch'], ['--once', '--no-color', 'c-watch']]) {
+      let filtered = '';
+      await runWatch(flags, { out: { write(text) { filtered += text; } } });
+      check('watch preserves the conversation after ' + flags.join(' '), () =>
+        filtered.includes('r-watch') && !filtered.includes('c-10'));
+    }
+    const settingsFile = join(root, 'settings.json');
+    for (const value of ['null', '[]']) {
+      writeFileSync(settingsFile, value);
+      const team = spawnSync(process.execPath, [bin, 'team', 'on'], { env: { ...process.env, DSH_MCP_SETTINGS: settingsFile } });
+      check('team saves an object over ' + value, () => team.status === 0 && JSON.parse(fs.readFileSync(settingsFile, 'utf8')).team === true);
+    }
     for (const run of [runWatch, runDashboard]) {
       const signals = ['SIGINT', 'SIGTERM'];
       const before = signals.map((signal) => process.listenerCount(signal));
@@ -308,16 +343,20 @@ try {
   {
     const { openInBrowser } = await import('../src/live-cli.mjs');
     const calls = [];
-    const fake = (cmd, args) => {
-      calls.push([cmd, args]);
+    const fake = (cmd, args, options) => {
+      calls.push([cmd, args, options]);
       return { on() {}, unref() {} };
     };
-    const url = 'http://127.0.0.1:1234/?t=abc_DEF-123';
+    const url = 'http://127.0.0.1:1234/?t=abc_DEF-123&lang=zh';
     await openInBrowser(url, { platform: 'win32', spawnFn: fake });
     await openInBrowser(url, { platform: 'darwin', spawnFn: fake });
-    check('Windows 用 System32 的 cmd.exe，start 的空标题传空字符串', () =>
+    check('Windows quotes the complete dashboard URL and disables delayed expansion', () =>
       win32.isAbsolute(calls[0][0]) && /\\System32\\cmd\.exe$/i.test(calls[0][0]) &&
-      JSON.stringify(calls[0][1]) === JSON.stringify(['/d', '/c', 'start', '', url]));
+      JSON.stringify(calls[0][1]) === JSON.stringify(['/d', '/v:off', '/c', 'start', '""', '"' + url + '"']) && calls[0][2].windowsVerbatimArguments);
+    for (const invalid of ['file:///example', url + '"', url + '%', url + '\r', url + '\n']) {
+      const started = await openInBrowser(invalid, { platform: 'win32', spawnFn: fake });
+      check('reject unsafe browser URL ' + JSON.stringify(invalid), () => !started && calls.length === 2);
+    }
     const savedPath = process.env.PATH;
     let launchedLinux;
     try {
@@ -335,7 +374,10 @@ try {
   console.log('\n[6] dashboard：只读、token、Host 校验');
   {
     const tail = new LiveTail(liveDir);
-    const dash = await startDashboard({ tail, token: 'test-token-123', pollMs: 100, html: '<!doctype html><title>t</title>' });
+    const polls = mock.method(tail, 'poll');
+    const scripts = ['console.log(1);', '\nconsole.log(2);\n'];
+    const html = '<title>t</title>' + scripts.map(body => '<script>' + body + '</script>').join('');
+    const dash = await startDashboard({ tail, token: 'test-token-123', pollMs: 40, html });
     try {
       const p = dash.port;
       check('只监听 127.0.0.1', () => dash.server.address().address === '127.0.0.1');
@@ -343,6 +385,11 @@ try {
       const okPage = await httpGet(p, '/?t=test-token-123');
       check('带 token 能打开页面', () => okPage.status === 200 && okPage.body.includes('<title>t</title>'));
       check('安全响应头齐全', () => okPage.headers['content-security-policy']?.includes("default-src 'none'") && okPage.headers['referrer-policy'] === 'no-referrer' && okPage.headers['x-frame-options'] === 'DENY');
+      const csp = okPage.headers['content-security-policy'].split('; ').find(d => d.startsWith('script-src'));
+      check('CSP permits only the two inline script hashes', () => csp === 'script-src ' + scripts.map(body =>
+        "'sha256-" + createHash('sha256').update(body).digest('base64') + "'").join(' '));
+      await new Promise(r => setTimeout(r, 120));
+      check('idle dashboard does not poll', () => polls.mock.callCount() === 0);
       const noTok = await httpGet(p, '/');
       check('不带 token 的状态码是 403', () => noTok.status === 403);
       const wrongTok = await httpGet(p, '/api/view?t=test-token-124');
@@ -358,8 +405,31 @@ try {
       check('/api/view 返回调用链快照', () => api.status === 200 && view.groups.some((g) => g.client === 'cursor'));
       writeEvents('c-sse', [ev('c-sse', 'run.start', { run: 'r-sse', client: 'zed' })]);
       await new Promise((r) => setTimeout(r, 300));
+      check('requesting a snapshot polls once without starting idle polling', () => polls.mock.callCount() === 1);
       const sse = await httpGet(p, '/events?t=test-token-123', { sse: true });
       check('SSE 推送包含新会话', () => sse.status === 200 && sse.headers['content-type'].startsWith('text/event-stream') && sse.body.includes('r-sse'));
+      const streams = [];
+      let firstResponse;
+      dash.server.once('request', (_req, res) => { firstResponse = res; });
+      try {
+        for (let i = 0; i < 32; i++) {
+          const stream = await new Promise((resolve, reject) => {
+            const req = request({ hostname: '127.0.0.1', port: p, path: '/events?t=test-token-123' }, resolve);
+            req.on('error', reject);
+            req.end();
+          });
+          streams.push(stream);
+        }
+        const busy = await httpGet(p, '/events?t=test-token-123', { sse: true });
+        check('32 concurrent SSE clients are accepted and the next receives 503', () =>
+          streams.every(stream => stream.statusCode === 200) && busy.status === 503);
+        const closed = once(firstResponse, 'close', { signal: AbortSignal.timeout(5000) });
+        Object.defineProperty(firstResponse, 'writableLength', { value: 2 * 1024 * 1024 + 1 });
+        writeEvents('c-sse', [ev('c-sse', 'run.end', { run: 'r-sse', status: 'done' })]);
+        await closed;
+        const freed = await httpGet(p, '/events?t=test-token-123', { sse: true });
+        check('a stalled stream is dropped and frees a slot', () => freed.status === 200);
+      } finally { for (const stream of streams) stream.destroy(); }
     } finally {
       await dash.close();
     }

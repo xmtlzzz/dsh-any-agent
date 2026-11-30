@@ -140,7 +140,8 @@ if (argv[0] === 'team') {
   const cfg = await import('../src/config.mjs');
   const readSettings = () => {
     try {
-      return JSON.parse(readFileSync(cfg.TEAM_SETTINGS_FILE, 'utf8'));
+      const parsed = JSON.parse(readFileSync(cfg.TEAM_SETTINGS_FILE, 'utf8'));
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
     } catch {
       return {};
     }

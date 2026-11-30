@@ -18,7 +18,18 @@ test('normalizeVersion accepts v-prefixed semver and prereleases, rejects junk',
   assert.equal(normalizeVersion('0.3.3'), '0.3.3');
   assert.equal(normalizeVersion('v0.3.3'), '0.3.3');
   assert.equal(normalizeVersion('1.2.3-rc.1'), '1.2.3-rc.1');
+  assert.equal(normalizeVersion('v1.2.3-rc.1+build.4'), '1.2.3-rc.1+build.4');
   for (const bad of ['', 'v', 'latest', '0.3', 'v0.3.3.4', 'abc']) assert.equal(normalizeVersion(bad), null);
+});
+
+test('future cache timestamps trigger refresh and nonfinite star counts are discarded', async () => {
+  const storage = { getItem: () => JSON.stringify({ version: '1.0.0', stars: 1, ts: Date.now() + 86400000 }) };
+  const version = await fetchLatestVersion(async () => Response.json({ version: '2.0.0' }), storage);
+  assert.equal(version.source, 'site');
+  const stars = await fetchGitHubStars(async (url) => new Response(url === SITE_STARS_URL ? '{"stars":1e999}' : '{"stargazers_count":2}'), storage);
+  assert.deepEqual(stars, { source: 'network', stars: 2 });
+  const invalid = await fetchGitHubStars(async () => new Response('{}'), { getItem: () => '{"stars":1e999,"ts":0}' });
+  assert.equal(invalid.stars, null);
 });
 
 test('compareVersions orders semver and prereleases accurately', () => {

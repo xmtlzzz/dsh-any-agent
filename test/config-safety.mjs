@@ -836,10 +836,10 @@ section('[4] 坏 JSON / 只读 / 空文件 / 缺目录：拒绝或安全创建�
     const original = JSON.stringify({ [container]: { alpha: { command: 'a', args: [] } } }, null, 2) + '\n';
     seedText(home, p, original);
     let madeReadonly = true;
-    try { chmodSync(p, 0o444); } catch { madeReadonly = false; }
+    try { chmodSync(p, 0o400); } catch { madeReadonly = false; }
     // 这条曾经在 Linux CI 上红过，而且不是测试的问题：写入用的是
     // 「先写临时文件再 rename」，rename 只要求目录可写、不要求目标文件可写，
-    // 于是 POSIX 上一个 0444 的配置会被静默覆盖。现在写入前显式检查可写性，
+    // 于是 POSIX 上一个 0400 的配置会被静默覆盖。现在写入前显式检查可写性，
     // 两个平台行为一致。root 无视权限位，那种环境下这条断言不适用 ——
     // 但 root 也几乎不会出现在真实用户机器上，所以不因此削弱断言。
     const privileged = isPrivileged();
@@ -863,8 +863,10 @@ section('[4] 坏 JSON / 只读 / 空文件 / 缺目录：拒绝或安全创建�
       const forcedText = readText(p);
       check('只读文件：--force 确实覆盖成功', forced.code === 0 && forcedText !== original,
         'exit ' + forced.code + ' ' + firstLine(forced.out));
-      check('只读文件：--force 之后权限位被还原',
-        (statSync(p).mode & 0o777).toString(8) === modeBefore,
+      const backups = backupsIn(dirname(p));
+      const privateBackup = process.platform === 'win32' || backups.every(name => !(statSync(join(dirname(p), name)).mode & 0o077));
+      check('只读文件：--force 还原权限且备份没有增加组或其他用户权限',
+        (statSync(p).mode & 0o777).toString(8) === modeBefore && backups.length > 0 && privateBackup,
         modeBefore + ' -> ' + (statSync(p).mode & 0o777).toString(8));
     }
     try { chmodSync(p, 0o666); } catch { /* 收尾一定要能删 */ }
@@ -1691,6 +1693,58 @@ section('[18] dsh-any-agent-restore：能把文件退回某一份备份', () => 
     check('新旧都在：--yes 退出码 0', r.code === 0, 'exit ' + r.code + ' ' + firstLine(r.out));
     check('★ 新旧都在：写新路径', Boolean(safeParse(readText(current) || '')?.mcpServers?.['dsh-any-agent']), preview(readText(current)));
     check('★ 新旧都在：旧文件一字节不动', readText(legacy) === seed);
+    dropSandbox(home);
+  }
+}
+
+{
+  const C = await import('../src/clients.mjs');
+  const assert = (await import('node:assert/strict')).default;
+  for (const src of ['{ /* first */ }', '{"mcpServers":{\r\n  // first\r\n}}']) {
+    const next = C.editJsonEntry(src, 'mcpServers', C.ENTRY_NAME, { command: 'node' }).text;
+    check('install/remove preserves a comment-only object', next.includes('first') && next.indexOf('first') < next.indexOf(C.ENTRY_NAME) &&
+      C.editJsonEntry(next, 'mcpServers', C.ENTRY_NAME, null, { dropEmptyContainer: true }).text === src);
+  }
+  for (const bad of ['{"a":01}', '{"a":truee}', '[1e+]', '{} /*']) assert.throws(() => C.scanJson(bad), { code: 'EJSONSCAN' });
+  check('scanner accepts only complete JSON literals and comments', C.scanJson('[1e+3,-0.25,true,false,null]').items.length === 5);
+
+  const entry = '[mcp_servers.dsh-any-agent.env]';
+  const block = C.codexBlock({ command: 'node', args: [] }, { DSH_MCP_DAEMON: '1', DSH_MCP_LOG: 'silent' });
+  const kept = 'DSH_MCP_DAEMON = """line one\nKEY = "inside the value"\nline three"""';
+  const patched = C.editTomlBlock(entry + '\n' + kept + '\nKEY = "next"', block, { preserveEnv: true, replaceDaemon: false }).text;
+  check('multiline TOML upsert keeps continuation lines contiguous', patched.includes(kept + '\nDSH_MCP_LOG') && patched.endsWith('KEY = "next"'));
+  const triple = `X = '''one ' comma, closing brace } and #'''`;
+  const inline = '[mcp_servers]\ndsh-any-agent = { env = { ' + triple + ' } }';
+  check('inline env tokenizer keeps triple-quoted punctuation', C.editTomlBlock(inline, block, { preserveEnv: true }).text.includes(triple));
+  for (const value of ['{ env = { X = "}" } # still open\n}', '{ key = """text" }\nrest"""\n}', '"unmanaged"']) {
+    for (const replacement of [null, block]) assert.throws(() => C.editTomlBlock('[mcp_servers]\ndsh-any-agent = ' + value, replacement), /cannot edit safely/);
+  }
+  check('incomplete and non-table TOML assignments are refused on install and removal', true);
+
+  const home = sandbox({});
+  const originalKeep = process.env.DSH_MCP_BACKUP_KEEP;
+  try {
+    const path = join(home, 'settings.json');
+    writeFileSync(path, '\uFEFF{"context_servers":{"dsh-any-agent":{"note":"command","command" /*style*/ : "node"}}}');
+    check('Zed shape detection reads the BOM and actual command node', C.existingShapeMode({ shape: 'zed', containerKey: 'context_servers' }, path) === 'flat');
+    process.env.DSH_MCP_BACKUP_KEEP = '0.5';
+    const backup = C.backupFile(path, 'a');
+    check('fractional retention below one keeps backups', existsSync(backup));
+    if (C.IS_WIN) {
+      const src = '{"mcpServers":{"dsh-any-agent":{"env":{"DSH_MCP_DAEMON":"1","dsh_mcp_daemon":"0"}}}}';
+      const next = C.editJsonEntry(src, 'mcpServers', C.ENTRY_NAME, { env: { DSH_MCP_DAEMON: '1' } }, { preserveEnvFor: 'default', replaceDaemon: false });
+      assert.deepEqual(JSON.parse(next.text).mcpServers[C.ENTRY_NAME].env, { dsh_mcp_daemon: '0' });
+    } else {
+      const saved = process.env.APPDATA;
+      try {
+        process.env.APPDATA = join(home, 'foreign');
+        assert.notEqual(C.resolveDirs().appData, process.env.APPDATA);
+      } finally { if (saved === undefined) delete process.env.APPDATA; else process.env.APPDATA = saved; }
+    }
+    check('client environment handling respects platform casing and directories', true);
+  } finally {
+    if (originalKeep === undefined) delete process.env.DSH_MCP_BACKUP_KEEP;
+    else process.env.DSH_MCP_BACKUP_KEEP = originalKeep;
     dropSandbox(home);
   }
 }

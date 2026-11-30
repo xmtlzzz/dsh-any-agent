@@ -150,6 +150,8 @@ Both registering and removing snapshot the file first: `<config>.bak-dsh-<timest
 
 After every real write, each client entry in `--json` carries a `backup` field, and the human-readable output prints `backup: <path>` under each written entry.
 
+Setup and restore accept both `--flag value` and `--flag=value` for options that take a value. Invalid options or missing values exit with code 2 before any files are changed. Add `--json` for a machine-readable result.
+
 The restore command looks for backups beside each client configuration. For Antigravity it searches both the current and legacy directories and restores each file to its original path.
 
 | What | Command |
@@ -159,6 +161,8 @@ The restore command looks for backups beside each client configuration. For Anti
 | Restore one batch | `dsh-any-agent-restore --stamp 2026-10-30T01-35` |
 | Restore one specific copy | `dsh-any-agent-restore --file <backup path>` |
 | See what would happen | add `--dry-run` |
+
+A stamp prefix may match several clients. If it matches two backups of the same file, use `--file` to select one.
 
 A restore saves the **current** file as `.bak-dsh-pre-restore-<timestamp>` so you can undo it. Even at the retention limit, old backups are pruned only after all selected restores for that file succeed.
 

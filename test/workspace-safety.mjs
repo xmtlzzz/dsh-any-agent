@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { withBuiltinMock } from './mock-builtin.mjs';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
@@ -57,6 +57,17 @@ function seedSession(id, cwd, bucket = 'bk') {
 }
 
 try {
+  const cli = (...args) => spawnSync(process.execPath, ['bin/dsh-any-agent-workspaces.mjs', ...args], {
+    encoding: 'utf8', env: { ...process.env, DSH_MCP_STATE: join(root, 'bad-state.json') },
+  });
+  for (const modifier of ['--include-temp', '--ids=x']) {
+    const result = cli(modifier);
+    check('modifier requires its action: ' + modifier, result.status === 2 && result.stderr.includes(modifier));
+  }
+  writeFileSync(join(root, 'bad-state.json'), '{');
+  const purge = cli('--purge-test-sessions', '--ids=missing', '--dry-run');
+  check('project cleanup errors reach stderr and set the purge exit code', purge.status === 1 && purge.stderr.includes('bad-state.json'));
+
   console.log('\n[1] isTempPath 的路径分段');
   const sibling = join(dirname(tmpdir()), basename(tmpdir()) + 'Suffix', 'proj');
   check('真正的临时目录内为 true', ws.isTempPath(join(tmpdir(), 'dsh-any-agent-x')));
@@ -101,6 +112,22 @@ try {
   const testDir = seedSession('session-test', join(tmpdir(), 'dsh-any-agent-purge-ws', 'ws'));
   const realDir = seedSession('session-real', join(tmpdir(), 'real-project', 'ws'));
   const desktopDir = seedSession('session-desktop', join(homedir(), 'Desktop', 'dsh-any-agent-test-A'));
+  const preload = `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const remove = fs.rmSync;
+    fs.rmSync = (path, ...args) => {
+      if (path === process.env.TEST_BUSY_DIR) throw Error('busy test directory');
+      return remove(path, ...args);
+    };
+    syncBuiltinESMExports();
+  `;
+  const busy = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(preload),
+    'bin/dsh-any-agent-workspaces.mjs', '--purge-test-sessions', '--ids=session-test'], {
+    encoding: 'utf8', env: { ...process.env, TEST_BUSY_DIR: testDir, DSH_MCP_STATE: join(root, 'state.json') },
+  });
+  check('individual removal failures reach stderr and set the purge exit code', busy.status === 1 &&
+    busy.stderr.includes('session-test') && busy.stderr.includes('busy test directory') && existsSync(testDir));
   const dry = ws.purgeTestSessions({ testOnly: true, dryRun: true });
   check('dry-run 命中测试目录与桌面测试目录', dry.victims.some((v) => v.id === 'session-test') && dry.victims.some((v) => v.id === 'session-desktop'), JSON.stringify(dry.victims.map((v) => v.id)));
   check('dry-run 不碰真实临时项目', dry.victims.every((v) => v.id !== 'session-real'), JSON.stringify(dry.victims.map((v) => v.id)));

@@ -17,23 +17,27 @@
  */
 
 import { chmodSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
-import { atomicWrite, backupFile, clientList, pruneBackups, resolveDirs } from '../src/clients.mjs';
+import { parseClientFlags } from '../src/clients/flags.mjs';
+import { IS_WIN, atomicWrite, backupFile, clientList, pruneBackups, resolveDirs } from '../src/clients.mjs';
 import { L } from '../src/lang.mjs';
 
 const argv = process.argv.slice(2);
-const has = (f) => argv.includes(f);
-const val = (f, d) => {
-  const i = argv.indexOf(f);
-  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : d;
-};
-
-const JSON_OUT = has('--json');
+const JSON_OUT = argv.includes('--json');
+function fail(error, code = 1) {
+  if (JSON_OUT) console.log(JSON.stringify({ ok: false, error }));
+  else console.error(error);
+  process.exit(code);
+}
+let flags;
+try {
+  flags = parseClientFlags(argv, ['--help', '-h', '--json', '--list', '--latest', '--dry-run'], ['--file', '--stamp', '--home']);
+} catch (e) {
+  fail(e.message, 2);
+}
+const has = (flag) => flags.has(flag);
 const log = (s = '') => (JSON_OUT ? process.stderr.write(s + '\n') : process.stdout.write(s + '\n'));
-
-const dirs = resolveDirs(val('--home'));
-const clients = clientList(dirs);
 
 /** 每个客户端配置目录下的备份，按时间从新到旧。 */
 function backupsOf(path) {
@@ -42,22 +46,21 @@ function backupsOf(path) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f) => f.startsWith(prefix))
-    .map((f) => {
+    .flatMap((f) => {
       const full = join(dir, f);
-      return { file: full, stamp: f.slice(prefix.length), mtime: statSync(full).mtimeMs };
+      try {
+        const st = statSync(full);
+        return st.isFile() ? [{ file: full, stamp: f.slice(prefix.length), mtime: st.mtimeMs }] : [];
+      } catch (e) {
+        if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(e.code)) return [];
+        throw e;
+      }
     })
     .sort((a, b) => b.mtime - a.mtime);
 }
 
-const all = [];
-for (const c of clients) {
-  for (const target of c.backupTargets ?? [c.pathOf(dirs)]) {
-    for (const b of backupsOf(target)) all.push({ client: c.id, target, ...b });
-  }
-}
-
 if (has('--help') || has('-h') || argv.length === 0) {
-  log(
+  const help =
     'dsh-any-agent-restore -- roll client configs back to a previous backup\n\n' +
     'Usage:\n' +
     '  --list                     list every backup, newest first\n' +
@@ -67,14 +70,27 @@ if (has('--help') || has('-h') || argv.length === 0) {
     '  --dry-run                  show what would happen, write nothing\n' +
     '  --json                     machine-readable output on stdout\n\n' +
     'A restore is itself destructive: the current file is copied aside as\n' +
-    '.bak-dsh-pre-restore-<stamp> first, so a restore can be undone.\n',
-  );
+    '.bak-dsh-pre-restore-<stamp> first, so a restore can be undone.\n';
+  if (JSON_OUT) console.log(JSON.stringify({ ok: true, help }));
+  else log(help);
   process.exit(has('--help') || has('-h') ? 0 : 1);
+}
+
+const dirs = resolveDirs(flags.get('--home'));
+const all = [];
+try {
+  for (const c of clientList(dirs)) {
+    for (const target of c.backupTargets ?? [c.pathOf(dirs)]) {
+      for (const b of backupsOf(target)) all.push({ client: c.id, target, ...b });
+    }
+  }
+} catch (e) {
+  fail(e.message);
 }
 
 if (has('--list')) {
   if (JSON_OUT) {
-    process.stdout.write(JSON.stringify({ ok: true, backups: all }, null, 2) + '\n');
+    await new Promise(resolve => process.stdout.write(JSON.stringify({ ok: true, backups: all }, null, 2) + '\n', resolve));
   } else if (!all.length) {
     log(L('没有任何备份。', 'No backups found.'));
   } else {
@@ -86,34 +102,36 @@ if (has('--list')) {
   process.exit(0);
 }
 
-const wantStamp = val('--stamp');
-const wantFile = val('--file');
+const wantStamp = flags.get('--stamp');
+const wantFile = flags.get('--file');
 const latest = has('--latest');
 const dryRun = has('--dry-run');
 
 if (!wantStamp && !wantFile && !latest) {
-  log(L(
+  fail(L(
     '需要 --list / --latest / --stamp <stamp> / --file <path> 之一。用 --help 看用法。',
     'Pass one of --list, --latest, --stamp <stamp>, or --file <path>. See --help.',
   ));
-  process.exit(1);
 }
 
 let chosen;
 if (wantFile) {
-  chosen = all.filter((b) => b.file === wantFile);
+  const pathKey = (file) => IS_WIN ? resolve(file).toLowerCase() : resolve(file);
+  const requestedPath = pathKey(wantFile);
+  chosen = all.filter((b) => pathKey(b.file) === requestedPath);
   if (!chosen.length) {
-    log(L('没有这份备份: ', 'Backup not found: ') + wantFile);
-    process.exit(1);
+    fail(L('没有这份备份: ', 'Backup not found: ') + wantFile);
   }
 } else if (wantStamp) {
   chosen = all.filter((b) => b.stamp.startsWith(wantStamp));
   if (!chosen.length) {
-    log(L(
+    fail(L(
       `没有 stamp 以 ${wantStamp} 开头的备份。用 --list 看有哪些。`,
       `No backup with a stamp starting with ${wantStamp}. Run --list to see available backups.`,
     ));
-    process.exit(1);
+  }
+  if (new Set(chosen.map(b => b.target)).size !== chosen.length) {
+    fail(L('同一文件匹配了多份备份，请用 --file 指定一份。', 'Multiple backups match the same target. Use --file to select one.'));
   }
 } else {
   // 每个文件只取最新的一份；但排除本工具自己写的 pre-restore 安全副本，
@@ -127,7 +145,8 @@ if (wantFile) {
 }
 
 if (!chosen.length) {
-  log(L('没有可还原的备份。', 'No backups to restore.'));
+  if (JSON_OUT) console.log(JSON.stringify({ ok: true, dryRun, results: [] }));
+  else log(L('没有可还原的备份。', 'No backups to restore.'));
   process.exit(0);
 }
 
@@ -141,10 +160,14 @@ for (const b of chosen) {
       const contents = readFileSync(b.file);
       if (existsSync(b.target)) row.safety = backupFile(b.target, 'pre-restore-' + stamp, { prune: false });
       // tmp + rename：崩溃时不会留下半截配置；还原后保留原文件的权限位。
-      let mode = null;
-      try { mode = statSync(b.target).mode; } catch {}
-      atomicWrite(b.target, contents);
-      if (mode !== null) { try { chmodSync(b.target, mode); } catch {} }
+      const mode = row.safety ? statSync(b.target).mode & 0o7777 : null;
+      const readOnly = mode !== null && !(mode & 0o200);
+      if (readOnly) chmodSync(b.target, mode | 0o200);
+      try {
+        atomicWrite(b.target, contents, { mode });
+      } finally {
+        if (readOnly) chmodSync(b.target, mode);
+      }
     } catch (e) {
       row.action = 'failed';
       row.error = e.message;
@@ -153,15 +176,10 @@ for (const b of chosen) {
   results.push(row);
 }
 
-const failed = results.filter((r) => r.action === 'failed').length;
-// A stamp prefix can select several backups of the same file. Keep every
-// selected input and safety copy until all restores for that file succeed.
-const failedTargets = new Set(results.filter((r) => r.action === 'failed').map((r) => r.target));
-for (const target of new Set(results.filter((r) => r.safety).map((r) => r.target))) {
-  if (!failedTargets.has(target)) pruneBackups(target);
-}
+const failure = results.find((r) => r.action === 'failed');
+for (const row of results) if (row.safety && row.action === 'restored') pruneBackups(row.target);
 if (JSON_OUT) {
-  process.stdout.write(JSON.stringify({ ok: failed === 0, dryRun, results }, null, 2) + '\n');
+  process.stdout.write(JSON.stringify({ ok: !failure, dryRun, results, error: failure?.error }, null, 2) + '\n');
 } else {
   for (const r of results) {
     const verb = dryRun ? L(' 会从 ', ' would restore from ') : L(' 已从 ', ' restored from ');
@@ -173,4 +191,4 @@ if (JSON_OUT) {
     ? L('预演，没有写任何文件。', 'Dry run; no files were written.')
     : L('还原完成。重启对应的客户端即可生效。', 'Restore complete. Restart the affected client(s) to apply.'));
 }
-process.exit(failed ? 1 : 0);
+process.exitCode = failure ? 1 : 0;

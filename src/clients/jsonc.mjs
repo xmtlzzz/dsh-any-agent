@@ -2,7 +2,7 @@
  * JSON / JSONC 文本级定点编辑引擎：保留注释、缩进、键顺序、行尾与 BOM。
  */
 
-import { ENTRY_NAME, managedEnvKey } from './io.mjs';
+import { ENTRY_NAME, IS_WIN, managedEnvKey } from './io.mjs';
 
 const NL = String.fromCharCode(10);
 const isWs = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r';
@@ -28,7 +28,8 @@ export function scanJson(text) {
       if (text[i] === '/' && text[i + 1] === '*') {
         i += 2;
         while (i < n && !(text[i] === '*' && text[i + 1] === '/')) i++;
-        i = Math.min(i + 2, n);
+        if (i >= n) fail('unterminated block comment');
+        i += 2;
         continue;
       }
       return;
@@ -61,7 +62,9 @@ export function scanJson(text) {
     const start = i;
     while (i < n && !isWs(text[i]) && !',}]/'.includes(text[i])) i++;
     if (i === start) fail('unexpected character ' + JSON.stringify(c));
-    return { type: 'literal', start, end: i, raw: text.slice(start, i) };
+    const raw = text.slice(start, i);
+    if (!/^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)$/.test(raw)) fail('invalid literal');
+    return { type: 'literal', start, end: i, raw };
   }
 
   function scanObject() {
@@ -157,8 +160,18 @@ function insertKey(text, obj, key, valueJson, { unit, eol }) {
   const multiline = slice.includes('\n');
 
   if (!obj.entries.length) {
+    const inner = text.slice(obj.start + 1, obj.end - 1);
+    if (/\/[/*]/.test(inner)) {
+      const close = obj.end - 1;
+      const indent = lineIndentBefore(text, close);
+      if (indent !== null) {
+        const at = close - indent.length;
+        return text.slice(0, at) + indent + unit + keyJson + ': ' + valueJson + eol + text.slice(at);
+      }
+      const at = close - (inner.length - inner.trimEnd().length);
+      return text.slice(0, at) + ' ' + keyJson + ': ' + valueJson + text.slice(at);
+    }
     if (!multiline) {
-      const inner = text.slice(obj.start + 1, obj.end - 1);
       const pad = inner.trim() === '' ? (inner === '' ? '' : inner) : ' ';
       return text.slice(0, obj.start + 1) + pad + keyJson + ': ' + valueJson + pad + text.slice(obj.end - 1);
     }
@@ -191,6 +204,13 @@ function removeKey(text, obj, key) {
     const slice = text.slice(obj.start, obj.end);
     const before = text.slice(obj.start + 1, entry.keyStart);
     const after = text.slice(entry.value.end, obj.end - 1);
+    if (entry.comma === null && /\/[/*]/.test(before) && !after.trim()) {
+      // Remove the member's own line (or inline separator), keeping the closing brace's original trivia.
+      const indent = lineIndentBefore(text, entry.keyStart);
+      const newline = after.match(/^\r?\n/)?.[0];
+      if (indent !== null && newline) return text.slice(0, entry.keyStart - indent.length) + text.slice(entry.value.end + newline.length);
+      if (indent === null && before.endsWith(' ')) return text.slice(0, entry.keyStart - 1) + text.slice(entry.value.end);
+    }
     if (/\/[/*]/.test(before + after)) {
       const tail = entry.comma === null ? text.slice(entry.value.end)
         : text.slice(entry.value.end, entry.comma) + text.slice(entry.comma + 1);
@@ -287,11 +307,15 @@ function editJsonEntryBody(text, containerKey, entryKey, value, options) {
           const custom = old.entries.filter(({ key }) =>
             !managedEnvKey(key, { replaceBin: options.replaceBin, replaceDaemon: options.replaceDaemon }));
           const destination = shape === 'zed' && typeof value.command === 'object' ? value.command : value;
+          const normalize = (key) => IS_WIN ? key.toUpperCase() : key;
+          const env = new Map();
+          for (const pair of Object.entries(destination[envKey] ?? {})) env.set(normalize(pair[0]), pair);
           for (const { key, value: item } of custom) {
             assertUniqueKey(old, key);
             if (item.type !== 'string') throw new Error('custom environment values must be strings; use --reset-env to replace them');
+            env.set(normalize(key), [key, item.value]);
           }
-          destination[envKey] = { ...destination[envKey], ...Object.fromEntries(custom.map(e => [e.key, e.value.value])) };
+          destination[envKey] = Object.fromEntries(env.values());
         }
       }
       const currentText = text.slice(existing.value.start, existing.value.end);

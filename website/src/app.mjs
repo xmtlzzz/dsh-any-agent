@@ -136,7 +136,7 @@ function applyThemeTransition(nextTheme, originEl = null) {
         );
       })
       .catch(() => {});
-    transition.finished.finally(() => {
+    transition.finished.catch(() => {}).finally(() => {
       if (token === themeVtToken) {
         activeThemeTransition = null;
         root.classList.remove('theme-vt');
@@ -606,8 +606,24 @@ async function copy(text, button) {
       if (use) use.setAttribute('href', '#copy');
     }, 1800));
   } catch {
-    const pre = button.closest('.command-row')?.querySelector('code') || $('#config-code');
-    const range = document.createRange(); range.selectNodeContents(pre); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+    const code = button.id === 'copy-config' ? $('#config-code') : button.closest('.command-row')?.querySelector('code');
+    if (code) {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    } else {
+      const commands = document.createElement('textarea');
+      commands.readOnly = true;
+      commands.value = text;
+      commands.rows = text.split('\n').length;
+      commands.setAttribute('aria-label', button.getAttribute('aria-label'));
+      button.after(commands);
+      commands.addEventListener('blur', () => commands.remove(), { once: true });
+      commands.focus();
+      commands.select();
+    }
     announce(t('selected'));
   }
 }
@@ -774,11 +790,9 @@ $$('.faq-anchor').forEach(anchor => {
     }
     const fullUrl = `${location.origin}${location.pathname}${hash}`;
     try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(fullUrl);
+      await navigator.clipboard.writeText(fullUrl);
       announce(t('faqLinkCopied'));
-    } catch {
-      announce(t('faqLinkCopied'));
-    }
+    } catch { /* The address bar already contains the shareable link. */ }
   });
 });
 
