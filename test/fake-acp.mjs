@@ -47,11 +47,20 @@ const fail = (id, code, message, data) => send({ jsonrpc: '2.0', id, error: { co
 record({ event: 'start' });
 
 function handle(msg) {
+  if (msg.method === undefined && msg.id === 'unknown-request') {
+    process.stderr.end('x'.repeat(8192) + '\nlast diagnostic');
+    process.stdout.end(JSON.stringify({ jsonrpc: '2.0', id: probeId, result: msg }));
+    process.stdin.destroy();
+    return;
+  }
   if (msg.method === undefined || msg.id === undefined) return;
   // 先记账再决定是否应答：hang-first 要数"此前有没有人 resume 过"，所以计数在记录之前取。
   const priorResumes = msg.method === 'session/resume' ? resumeCount() : 0;
   record({ method: msg.method });
   switch (msg.method) {
+    case 'test/final-reply':
+      probeId = msg.id;
+      return send({ jsonrpc: '2.0', id: 'unknown-request', method: 'test/unknown' });
     case 'initialize':
       return ok(msg.id, {
         protocolVersion: 1,
@@ -104,6 +113,7 @@ function handle(msg) {
 }
 
 let buf = '';
+let probeId;
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => {
   buf += chunk;

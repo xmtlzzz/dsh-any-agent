@@ -77,6 +77,33 @@ check('哨兵状态为 error', () => assert.equal(sentinels[0].status, 'error'))
 
 console.log('\n[2] 审批没有 allow option 时 effective=cancelled');
 
+for (const fault of ['save', 'checkpoint', 'sentinel']) {
+  const owner = { ...hub };
+  const c = new Conversation({ id: 'finalize-' + fault, cwd: tmpdir(), review: 'off' }, owner);
+  const fail = () => { throw new Error('injected ' + fault + ' failure'); };
+  if (fault === 'save') owner.save = fail;
+  if (fault === 'checkpoint') owner.checkpointRunResult = fail;
+  if (fault === 'sentinel') owner.writeRunSentinel = fail;
+  let cancelled = false;
+  c.proc = { alive: true, request: async () => {
+    c.collector.answer = 'finished answer';
+    c.currentTool = 'test tool';
+    c.pendingApprovals.set('pending', { resolve: (v) => { cancelled = v.outcome.outcome === 'cancelled'; } });
+    return { stopReason: 'end_turn' };
+  } };
+  const result = await c.prompt('finish the turn', { wait: true });
+  const record = c.getRun(result.run_id);
+  check('Finalization survives ' + fault + ' failure and clears all turn state', () => {
+    assert.equal(result.answer, 'finished answer');
+    assert.equal(result.stop_reason, fault === 'save' ? 'end_turn' : 'error');
+    assert.equal(typeof result.sentinel_file, 'string');
+    assert.ok(Number.isFinite(record.elapsed_ms));
+    assert.ok(cancelled && !c.pendingApprovals.size && !c.busy);
+    assert.equal(c.collector, null);
+    assert.equal(c.currentTool, null);
+  });
+}
+
 const conv2 = new Conversation({
   id: 'failure-terminal-2',
   cwd: root,

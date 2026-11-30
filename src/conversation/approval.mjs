@@ -9,6 +9,14 @@ import { MAX_AUTO_APPROVALS_KEPT, approvalDecision, autoApprovalSummary, escalat
 
 const now = () => Date.now();
 
+export function cancelPendingApprovals(conv, by, activity = undefined) {
+  for (const [id, pending] of conv.pendingApprovals) {
+    conv.pendingApprovals.delete(id);
+    try { pending.resolve({ outcome: { outcome: 'cancelled' } }); } catch {}
+    activity?.approvalDecided(id, by, null, 'cancelled');
+  }
+}
+
 function recordAutoApproval(conv, params, toolCall, desc, options) {
   const c = conv.collector;
   if (!c) return;
@@ -72,6 +80,7 @@ export async function handlePermissionRequest(conv, ctx, params) {
         resolve({ outcome: { outcome: 'cancelled' } });
       }
     }, hub.approvalTimeoutMs);
+    timer.unref?.();
     conv.pendingApprovals.set(approvalId, {
       runId,
       params: { tool: desc, details: approvalContext(params, toolCall, desc, options) },

@@ -48,7 +48,7 @@ export const INSTRUCTIONS = `本服务把 DeepSeek Harness (DSH) 当作可长期
 - 给目标，不要给命令；DSH 内部工具名（read/pwsh…）不是本服务的工具，本服务只有 dsh_*。
 - 会话在忙时不要再 dsh_send：排到本轮之后用 dsh_send(queue=true)（立即返回）；打断并改口用 dsh_interject（阻塞到新回合跑完）；只停下用 dsh_interrupt。
 - 结果当作"完成"之前，先用你自己的工具独立核验（读文件、git diff、跑测试），再 dsh_review 提交 pass/partial/fail（fail/partial 要写理由）。
-- 本服务驱动的会话**不要在 DSH GUI 里打开**：点开即被 GUI 拿走写锁且切换会话也不释放；围观请用 \`dsh-any-agent watch\` / \`dashboard\`，要在 GUI 接手先 dsh_release。
+- 本服务持锁时，DSH GUI 以只读模式打开会话。锁空闲时（如进程已被空闲回收），点开会话会让 GUI 持有写锁，直到重启 GUI。看进度用 \`dsh-any-agent watch\` / \`dashboard\`；要在 GUI 写入先 dsh_release。
 
 【三个 id】conversation_id = 长期会话（进程只是缓存，回收/崩溃后下次派活自动 resume）；run_id = 一次派活；cursor = dsh_read 的增量游标。
 
@@ -60,7 +60,7 @@ export const INSTRUCTIONS = `本服务把 DeepSeek Harness (DSH) 当作可长期
 
 【默认值】权限 ${DEFAULT_PERMISSION}，审批上限 ${defaultApprovalPolicy(DEFAULT_PERMISSION)}；read-only 强制 auto-deny（分析不信任样本用它）。思考默认隐藏（reasoning='full' 才返回），思考深度默认 max（reasoning_effort 可调低）。
 
-【隐私】本服务的日志/哨兵/注册表不写思考正文；但 DSH 自己的 ~/.dsh/sessions 会保存 reasoning。哨兵含正文与工具输入（常见密钥已脱敏），保留 7 天。`;
+【隐私】日志和注册表不写思考正文。完成哨兵默认省略思考正文，DSH_MCP_SENTINEL_INCLUDE_REASONING=1 可启用，仍会对常见凭据脱敏。哨兵含回答与工具输入，保留 7 天。DSH 自己的 ~/.dsh/sessions 保存完整思考正文。`;
 
 /**
  * 把 MCP root 的 file:// URI 转成本地路径。
@@ -104,6 +104,7 @@ export function createMcpServer({
   let clientInfo = null;
   let rootsSeq = 0;
   const pendingRoots = new Map();
+  let disconnected = false;
   /**
    * 当前这一代 roots 的查询（进行中或已完成）。null 表示还没问过 / 客户端说换了项目。
    * ★ 缓存的是 **promise** 而不是结果：并发的第二个 dsh_start 必须等同一次回包，
@@ -121,6 +122,7 @@ export function createMcpServer({
    * 一个更聪明的默认值，拿不到就让调用方显式传 cwd。
    */
   function requestRoots(timeoutMs = 1500) {
+    if (disconnected) return Promise.resolve([]);
     if (rootsPromise) return rootsPromise;
     const caps = clientCapabilities?.roots;
     if (!caps) return (rootsPromise = Promise.resolve(null));
@@ -336,8 +338,8 @@ export function createMcpServer({
     }
   }
 
-  function onData(chunk) {
-    for (const line of lineDecoder.push(chunk)) {
+  function onLines(lines) {
+    for (const line of lines) {
       if (!line.trim()) continue;
       let msg;
       try {
@@ -346,22 +348,26 @@ export function createMcpServer({
         fail(null, -32700, 'Invalid JSON');
         continue;
       }
-      Promise.resolve()
-        .then(() => handle(msg))
-        .catch((e) => {
-          log?.debug(`[mcp] 处理 ${msg?.method} 异常: ${e.message}`);
-          if (msg?.id !== undefined) fail(msg.id, -32603, `Internal error: ${e.message}`);
-        });
+      handle(msg).catch((e) => {
+        log?.debug(`[mcp] 处理 ${msg?.method} 异常: ${e.message}`);
+        if (msg?.id !== undefined) fail(msg.id, -32603, `Internal error: ${e.message}`);
+      });
     }
   }
 
   return {
     start() {
-      input.on('data', onData);
+      input.on('data', (chunk) => onLines(lineDecoder.push(chunk)));
       const abortPending = () => {
+        disconnected = true;
+        for (const settle of pendingRoots.values()) settle([]);
+        pendingRoots.clear();
         for (const request of inflight.values()) request.abort();
       };
-      input.once('end', abortPending);
+      input.once('end', () => {
+        onLines(lineDecoder.end());
+        abortPending();
+      });
       input.once('close', abortPending);
       output.once('close', abortPending);
       return this;

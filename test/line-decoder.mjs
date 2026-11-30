@@ -44,5 +44,17 @@ console.log('\n[3] 多行、CRLF、EOF 残留');
   check('三行按顺序切出', lines.length === 3 && lines[0] === 'a\r' && lines[1] === '中文' && lines[2] === '末尾没有换行', JSON.stringify(lines));
 }
 
+{
+  let overflows = 0;
+  const decoder = new LineDecoder({ maxLineChars: 4, onOverflow: () => overflows++ });
+  const feed = (s) => decoder.push(Buffer.from(s));
+  const lines = [...feed('1234'), ...feed('5'), ...feed('more'), ...feed('\n🐳ok\n12345\nx'), ...decoder.end()];
+  check('Oversized lines are skipped once each, exact-limit and EOF lines survive',
+    overflows === 2 && JSON.stringify(lines) === JSON.stringify(['🐳ok', 'x']));
+  feed('unterminated');
+  check('EOF discards an overflowing final line', decoder.end().length === 0 && overflows === 3);
+  check('A single chunk can contain many complete lines', feed('a\n'.repeat(50_000)).length === 50_000);
+}
+
 console.log(`\n===== line decoder：通过 ${pass}，失败 ${fail} =====`);
 process.exit(fail ? 1 : 0);

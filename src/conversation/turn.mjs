@@ -14,6 +14,8 @@ import { watchdogTickMs, watchdogVerdict } from '../watchdog.mjs';
 import { normalizeReviewMode } from '../review.mjs';
 import { gitStatus, sameWorkspaceSnapshot } from '../git-snapshot.mjs';
 import { attachReview, terminalResult } from '../run-result.mjs';
+import { isForgotten } from '../hub-store.mjs';
+import { cancelPendingApprovals } from './approval.mjs';
 
 const now = () => Date.now();
 const MAX_PROMPT_ECHO = 4000;
@@ -79,7 +81,7 @@ export async function settleFailedRun(conv, ctx, runRecord, error, { status = 'e
   runRecord.error = error?.message ?? String(error);
   runRecord.elapsed_ms = 0;
   activity.finishUsage(runRecord.run_id, { flush: false });
-  activity.endRun(runRecord.run_id, { status: stopReason, stop_reason: stopReason }, runRecord.error);
+  if (!isForgotten(conv.id)) activity.endRun(runRecord.run_id, { status: stopReason, stop_reason: stopReason }, runRecord.error);
   runRecord.result = attachReview(
     terminalResult({ conversationId: conv.id, runId: runRecord.run_id, stopReason, error: runRecord.error }),
     { conversationId: conv.id, run: runRecord, mode: runRecord.review_mode ?? conv.review, permission: conv.permission },
@@ -168,6 +170,7 @@ async function finalizeTurnBody(conv, ctx, { runRecord, c, before, t0, reasoning
   const { hub, activity, scheduleDrain } = ctx;
   const withReview = (result) =>
     attachReview(result, { conversationId: conv.id, run: runRecord, mode: reviewMode, permission: conv.permission });
+  let endEmitted = false;
 
   try {
     /** @type {Record<string, any>} */
@@ -203,36 +206,33 @@ async function finalizeTurnBody(conv, ctx, { runRecord, c, before, t0, reasoning
       hub.checkpointRunResult(conv.id, runRecord, withReview(checkpoint), status, now());
     }
     const after = await gitStatus(conv.cwd);
-    conv.collector = null;
-    conv.currentTool = null;
-    for (const [apId, p] of conv.pendingApprovals) {
-      try { p.resolve({ outcome: { outcome: 'cancelled' } }); } catch {}
-      activity.approvalDecided(apId, 'turn_end', null, 'cancelled');
-    }
-    conv.pendingApprovals.clear();
     conv.pushOut('turn', L(`第 ${conv.currentTurn} 轮结束（${stopReason ?? 'unknown'}）`, `Turn ${conv.currentTurn} ended (${stopReason ?? 'unknown'})`), {
       phase: 'end',
       stop_reason: stopReason,
       error: failure ?? undefined,
     });
-    activity.endRun(
-      runRecord.run_id,
-      {
-        status,
-        stop_reason: stopReason ?? null,
-        duration_ms: now() - t0,
-        tool_count: c.tools.size,
-        auto_approvals: c.autoApprovalTotal,
-        auto_escalations: c.autoEscalationTotal,
-        watchdog: c.watchdog?.reason,
-      },
-      failure,
-    );
+    if (!isForgotten(conv.id)) {
+      activity.endRun(
+        runRecord.run_id,
+        {
+          status,
+          stop_reason: stopReason ?? null,
+          duration_ms: now() - t0,
+          tool_count: c.tools.size,
+          auto_approvals: c.autoApprovalTotal,
+          auto_escalations: c.autoEscalationTotal,
+          watchdog: c.watchdog?.reason,
+        },
+        failure,
+      );
+      endEmitted = true;
+    }
     conv.turnCount += 1;
     conv.lastUsedAt = now();
-    await hub.save();
+    try { await hub.save(); }
+    catch (e) { hub.log.info(`[conv ${conv.id}] 回合已完成，保存注册表失败: ${e.message}`); }
 
-    activity.finishUsage(runRecord.run_id);
+    if (!isForgotten(conv.id)) activity.finishUsage(runRecord.run_id, { flush: true });
     result.workspace_changed = !sameWorkspaceSnapshot(before, after);
     result.diff_stat = after;
     result.elapsed_ms = now() - t0;
@@ -247,27 +247,34 @@ async function finalizeTurnBody(conv, ctx, { runRecord, c, before, t0, reasoning
     return result;
   } catch (e) {
     hub.log.info(`[conv ${conv.id}] 回合收尾异常（已兜底）: ${e.message}`);
-    conv.collector = null;
+    runRecord.ended_at = now();
+    runRecord.elapsed_ms = runRecord.ended_at - t0;
+    runRecord.status = 'error';
+    runRecord.error = L(`回合收尾异常: ${e.message}`, `Turn finalization error: ${e.message}`);
+    if (!endEmitted && !isForgotten(conv.id)) {
+      activity.endRun(runRecord.run_id, { status: 'error', stop_reason: 'error', duration_ms: runRecord.elapsed_ms }, runRecord.error);
+    }
     const fallback = withReview(
       terminalResult({
         conversationId: conv.id,
         runId: runRecord.run_id,
         stopReason: 'error',
-        error: L(`回合收尾异常: ${e.message}`, `Turn finalization error: ${e.message}`),
+        error: runRecord.error,
         answer: c.answer ?? '',
         toolsUsed: [...(c.tools?.values?.() ?? [])],
-        elapsedMs: now() - t0,
+        elapsedMs: runRecord.elapsed_ms,
       }),
     );
-    runRecord.ended_at = now();
-    runRecord.status = 'error';
-    runRecord.error = fallback.error;
     runRecord.result = fallback;
     const sentinelFile = hub.writeRunSentinel(conv.id, runRecord);
     fallback.sentinel_file = sentinelFile ?? hub.runSentinelPath(conv.id, runRecord.run_id);
     if (!sentinelFile) fallback.sentinel_error = runRecord.sentinel_error ?? L('哨兵文件写入失败', 'Failed to write sentinel file');
     return fallback;
   } finally {
+    conv.collector = null;
+    conv.currentTool = null;
+    cancelPendingApprovals(conv, 'turn_end', isForgotten(conv.id) ? undefined : activity);
+    activity.finishUsage(runRecord.run_id, { flush: false });
     if (conv.currentRun === runRecord) conv.currentRun = null;
     conv.busy = false;
     wakeIdleWaiters(conv, scheduleDrain);
@@ -316,6 +323,7 @@ export async function runTurn(
     cancelledBeforeDispatch = isCancelledBeforeDispatch();
   } catch (e) {
     setUndispatched(null);
+    if (proc) await conv.close().catch(() => {});
     conv.busy = false;
     await settleFailedRun(conv, ctx, runRecord, e);
     e.runId = runRecord.run_id;
@@ -368,6 +376,7 @@ export async function runTurn(
           });
           runRecord.status = 'error';
         }
+        runRecord.result.sentinel_file ??= hub.runSentinelPath?.(conv.id, runRecord.run_id) ?? null;
         return runRecord.result;
       });
     finalizePromise = hub.trackRunFinalization?.(runRecord, finalizePromise) ?? finalizePromise;

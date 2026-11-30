@@ -5,7 +5,9 @@
 import { L } from '../lang.mjs';
 import { IDLE_TTL_MS, MAX_LIVE, MAX_RSS_MB } from '../config.mjs';
 import { refreshRssMap, validPid } from '../procstat.mjs';
-import { heartbeat as lockHeartbeat, removeMarker } from '../locks.mjs';
+import { heartbeat as lockHeartbeat } from '../locks.mjs';
+import { recycleProcess } from '../conversation/lifecycle.mjs';
+import { cancelPendingApprovals } from '../conversation/approval.mjs';
 
 const now = () => Date.now();
 
@@ -20,7 +22,7 @@ export async function reapOnce(hub, { refreshRss = refreshRssMap, maxRssMb = MAX
     for (const c of hub.conversations.values()) {
       if (!c.proc?.alive) continue;
       lockHeartbeat(c.id);
-      if (!c.busy && !c.recycling) {
+      if (!c.busy && !c.recycling && !c.ensuring && !c.proc.pendingCreates) {
         idleAtPick.set(c, { proc: c.proc, pid: c.proc.pid, lastUsedAt: c.lastUsedAt });
       }
     }
@@ -34,7 +36,7 @@ export async function reapOnce(hub, { refreshRss = refreshRssMap, maxRssMb = MAX
       const group = groups.get(key) ?? { members: [], pid, idle: true, hasKeepAlive: false, lastUsedAt: 0 };
       group.members.push(c);
       const before = idleAtPick.get(c);
-      const eligible = !c.busy && !c.recycling && before?.proc === c.proc &&
+      const eligible = !c.busy && !c.recycling && !c.ensuring && !c.proc.pendingCreates && before?.proc === c.proc &&
         before.pid === pid && before.lastUsedAt === c.lastUsedAt;
       group.idle &&= eligible;
       if (eligible && IDLE_TTL_MS > 0 && !c.keepAlive && c.lastUsedAt <= cutoff) victims.add(c);
@@ -72,19 +74,7 @@ export async function reapOnce(hub, { refreshRss = refreshRssMap, maxRssMb = MAX
     const pending = [];
     for (const c of victims) {
       hub.log.info('[hub] ' + L('正在回收空闲会话进程：', 'Reaping idle conversation process: ') + c.id);
-      const proc = c.proc;
-      const stopping = typeof proc.detach === 'function' ? proc.detach(c) : proc.stop();
-      c.recycling = stopping
-        .catch(() => false)
-        .then((stopped) => {
-          if (stopped) removeMarker(c.id);
-          return stopped;
-        })
-        .finally(() => {
-          if (c.proc === proc) c.proc = null;
-          c.recycling = null;
-        });
-      pending.push(c.recycling);
+      pending.push(recycleProcess(c));
     }
     await Promise.all(pending);
   } catch (e) {
@@ -100,23 +90,16 @@ export async function releaseAll(hub, { force = false } = {}) {
   const skippedBusy = [];
   const failed = [];
   for (const c of hub.conversations.values()) {
+    if (force) cancelPendingApprovals(c, 'release');
     if (c.recycling) await c.recycling;
-    if (!c.proc?.alive) continue;
+    if (c.ensuring && !force && !c.busy) await c.ensuring.catch(() => {});
+    if (!c.proc?.alive && !c.proc?.quarantined) continue;
     if (c.busy && !force) {
       skippedBusy.push(c.id);
       continue;
     }
-    const proc = c.proc;
-    const stopping = typeof proc.detach === 'function' ? proc.detach(c) : proc.stop();
-    c.recycling = stopping
-      .catch(() => false)
-      .finally(() => {
-        if (c.proc === proc) c.proc = null;
-        c.recycling = null;
-      });
-    const stopped = await c.recycling;
+    const stopped = await recycleProcess(c);
     if (stopped) {
-      removeMarker(c.id);
       released.push(c.id);
     } else {
       failed.push(c.id);

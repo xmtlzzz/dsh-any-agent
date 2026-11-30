@@ -44,7 +44,7 @@ const { Conversation } = await import('../src/hub.mjs');
 const { SessionHost } = await import('../src/host.mjs');
 const { AcpProcess } = await import('../src/acp.mjs');
 const { SHARED_PROCESS } = await import('../src/config.mjs');
-const { isPidAlive, readMarker } = await import('../src/locks.mjs');
+const { isPidAlive, readMarker, writeMarker } = await import('../src/locks.mjs');
 
 let pass = 0;
 let failed = 0;
@@ -131,7 +131,9 @@ try {
     const t0 = Date.now();
     let err = null;
     try {
-      await conv.ensureAlive();
+      const [first, second] = await Promise.all([conv.ensureAlive(), conv.ensureAlive()]);
+      check('Concurrent callers receive the same fully resumed replacement after retry',
+        first === second && first === conv.proc && conv.ensuring === null);
     } catch (e) {
       err = e;
     }
@@ -179,6 +181,7 @@ try {
     const read = scenario('lease');
     logs.length = 0;
     const conv = newConv('retry-lease');
+    writeMarker(conv.id, { childPid: process.pid, cwd: WS });
     let err = null;
     try {
       await conv.ensureAlive();
@@ -187,6 +190,8 @@ try {
     }
     const { starts, resumes } = read();
     check('报的是写锁冲突', err?.code === 'session-writer-held', `${err?.code} ${err?.message}`);
+    check('Rejected resume preserves and attributes the earlier child marker',
+      readMarker(conv.id)?.child_pid === process.pid && err?.holder?.marker?.child_pid === process.pid);
     check('★ 拒绝不重试：session/resume 只发了一次', resumes.length === 1, `resumes=${resumes.length} logs=${JSON.stringify(logs)}`);
     check(
       '没有因为拒绝而重建进程（冷启动 initialize 超时引起的那次重建另计）',
@@ -240,6 +245,34 @@ try {
   }
 
   // ── [6] 共享宿主上还有别的会话 → 不重试 ─────────────────────
+  if (SHARED_PROCESS) {
+    const { writeTombstone } = await import('../src/hub-store.mjs');
+    scenario('ok');
+    const conv = newConv('forgot-during-resume');
+    conv.verifyPermissionRecorded = async () => { writeTombstone(conv.id); };
+    let recorded = false;
+    conv.recordChildProcess = async () => { recorded = true; };
+    const failure = await conv.ensureAlive().catch((e) => e);
+    check('Forget during resume closes the process before recording its identity',
+      /forget/.test(failure.message) && !recorded && !conv.proc && !conv.ensuring && hosts.size === 0);
+  }
+  if (SHARED_PROCESS) {
+    scenario('ok');
+    const exit = Promise.withResolvers();
+    const proc = new AcpProcess({ cwd: WS, permission: 'workspace-write', log, onExit: exit.resolve });
+    proc.start();
+    try {
+      const reply = await proc.request('test/final-reply', {});
+      await exit.promise;
+      check('Unterminated final ACP reply carries the JSON-RPC method-not-found error',
+        reply.id === 'unknown-request' && reply.jsonrpc === '2.0' && reply.error?.code === -32601 &&
+        reply.error.message === 'Method not found: test/unknown');
+      check('Stderr tail bounds each line and flushes its final diagnostic',
+        proc.stderrTail === 'x'.repeat(2047) + '…\nlast diagnostic');
+    } finally {
+      await proc.stop();
+    }
+  }
   if (SHARED_PROCESS) {
     console.log('\n[6] 共享宿主上还挂着别的会话时不重试（那个进程里可能还有这条 resume 在跑）');
     const read = scenario('hang-session', { FAKE_ACP_HANG_SESSION: 'shared-hang' });

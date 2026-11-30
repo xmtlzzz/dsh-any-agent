@@ -90,7 +90,7 @@ export function submitReview(conv, ctx, runId, { verdict = undefined, notes = un
 
   const ticket =
     result?.review && typeof result.review === 'object'
-      ? { ...result.review }
+      ? { ...existing, ...result.review }
       : existing
         ? { ...existing }
         : buildReviewTicket({
@@ -127,14 +127,8 @@ export function submitReview(conv, ctx, runId, { verdict = undefined, notes = un
     run.review = review;
     if (run.result && typeof run.result === 'object') run.result.review = review;
   }
-  hub.updateRunSentinelReview(conv.id, runId, {
-    status: review.status,
-    verdict: review.verdict,
-    notes: review.notes,
-    findings: review.findings,
-    reviewed_at: reviewedAt,
-    review_file: file,
-  });
+  const { version: _recordVersion, ...sentinelReview } = payload;
+  hub.updateRunSentinelReview(conv.id, runId, sentinelReview);
   return {
     ...review,
     review_file: file,

@@ -133,7 +133,14 @@ try {
 
   console.log('\n[3] timeout and automatic policies keep their previous behavior');
   hub.approvalTimeoutMs = 5;
-  const timed = await conv.onPermissionRequest(request({ command: 'node ./probe.cjs' }));
+  // A connected transport normally keeps the event loop alive for the unref'ed timer.
+  const [timed] = await Promise.all([
+    conv.onPermissionRequest(request({ command: 'node ./probe.cjs' })),
+    new Promise((resolve) => setTimeout(resolve, 10)),
+  ]);
+  process.env.DSH_MCP_APPROVAL_TIMEOUT_MS = '3000000000';
+  check('Approval timeout fits the Node timer range', () => assert.equal(new Hub().approvalTimeoutMs, 2_147_483_647));
+  delete process.env.DSH_MCP_APPROVAL_TIMEOUT_MS;
   check('expired approval is cancelled and details disappear', () => {
     assert.deepEqual(timed, { outcome: { outcome: 'cancelled' } });
     assert.deepEqual(conv.snapshot().pending_approvals, []);
@@ -186,6 +193,20 @@ try {
   });
 
   console.log('\n[3d] auto-allow records what it approved (visible to the caller, redacted)');
+  for (const action of ['shutdown', 'releaseAll']) {
+    const owner = new Hub();
+    const c = new Conversation({ id: 'approval-' + action, cwd: root, permission: 'workspace-write', onApproval: 'ask' }, owner);
+    owner.conversations.set(c.id, c);
+    const outcome = c.onPermissionRequest(request());
+    let pendingAtStop;
+    c.proc = { alive: true, stop: async () => { pendingAtStop = c.pendingApprovals.size; return true; } };
+    await owner[action]({ force: true });
+    const result = await outcome;
+    check(action + ' cancels pending approval before stopping the process', () => {
+      assert.equal(pendingAtStop, 0);
+      assert.equal(result.outcome.outcome, 'cancelled');
+    });
+  }
   {
     const { buildReviewTicket } = await import('../src/review.mjs');
     const { sanitizeResultForSentinel } = await import('../src/hub.mjs');

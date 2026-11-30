@@ -49,6 +49,8 @@ import { AcpProcess } from './acp.mjs';
 import { applySessionConfig } from './acp-session.mjs';
 import { SessionHost } from './host.mjs';
 import { Conversation } from './conversation.mjs';
+import { cancelPendingApprovals } from './conversation/approval.mjs';
+import { recycleProcess } from './conversation/lifecycle.mjs';
 import * as runStore from './run-store.mjs';
 import { adoptConversationFromDisk, listConversations } from './hub/discovery.mjs';
 import { reapOnce as runReapOnce, releaseAll as runReleaseAll } from './hub/reaper.mjs';
@@ -92,7 +94,7 @@ export class Hub {
     const rawApprovalTimeout = Number(process.env.DSH_MCP_APPROVAL_TIMEOUT_MS ?? 5 * 60 * 1000);
     // 空串会变成 0 / NaN → setTimeout(0) 会把 ask 审批立刻取消；统一回落到 5 分钟。
     this.approvalTimeoutMs =
-      Number.isFinite(rawApprovalTimeout) && rawApprovalTimeout > 0 ? rawApprovalTimeout : 5 * 60 * 1000;
+      Number.isFinite(rawApprovalTimeout) && rawApprovalTimeout > 0 ? Math.min(rawApprovalTimeout, 2_147_483_647) : 5 * 60 * 1000;
     this.#reaper = null;
   }
 
@@ -154,6 +156,7 @@ export class Hub {
       //   - 盘上有、内存里没有、也没被 forget 的条目原样保留；
       //   - 轮数与最近使用时间只增不减。
       const previous = readRegistry(STATE_FILE);
+      const removed = new Set(this.#removed);
       const onDisk = previous?.conversations ?? [];
       const extra = [];
       for (const s of onDisk) {
@@ -161,7 +164,7 @@ export class Hub {
         if (mine) {
           if (Number.isFinite(s.turnCount) && s.turnCount > mine.turnCount) mine.turnCount = s.turnCount;
           if (Number.isFinite(s.lastUsedAt) && s.lastUsedAt > mine.lastUsedAt) mine.lastUsedAt = s.lastUsedAt;
-        } else if (!this.#removed.has(s.id) && !isForgotten(s.id)) {
+        } else if (!removed.has(s.id) && !isForgotten(s.id)) {
           extra.push(s);
         }
       }
@@ -173,6 +176,7 @@ export class Hub {
         conversations: [...registered.map((c) => c.toState()), ...extra],
       };
       writeRegistry(STATE_FILE, doc);
+      for (const id of removed) this.#removed.delete(id);
       // 侧车元数据独立于注册表：forget 移除注册表条目后仍然保留，
       // 让按 id 重建的会话不会丢掉审批策略/思考深度/标题/轮数。
       for (const c of registered) {
@@ -339,6 +343,7 @@ export class Hub {
     for (const s of doc.conversations) {
       if (isForgotten(s.id) || this.conversations.has(s.id)) continue;
       this.conversations.set(s.id, new Conversation(s, this));
+      this.#removed.delete(s.id);
       added++;
     }
     return added;
@@ -465,10 +470,10 @@ export class Hub {
     if (!REVIEW_MODES.includes(reviewMode)) {
       throw new Error(oneOf('review', REVIEW_MODES));
     }
-    if (model && !provider) {
+    if (Boolean(model) !== Boolean(provider)) {
       throw new Error(L(
-        '指定 model 时必须同时给 provider（ACP 的模型标识是 [provider, model] 二元组）',
-        "model needs provider as well (ACP identifies a model by the [provider, model] pair)",
+        'provider 和 model 必须同时指定（ACP 的模型标识是 [provider, model] 二元组）',
+        'Specify provider and model together (ACP identifies a model by the [provider, model] pair)',
       ));
     }
     // 家目录当选工作区 → DSH 的 ACL 沙箱起不来，第一次起 shell 才暴露。
@@ -503,8 +508,15 @@ export class Hub {
     let createdSessionId = null;
     let conv = null;
     try {
-      await proc.initialize();
-      const res = await proc.request('session/new', { cwd, mcpServers: [] });
+      let res;
+      const releaseCreate = shared ? proc.reserveCreate() : null;
+      try {
+        await proc.initialize();
+        res = await proc.request('session/new', { cwd, mcpServers: [] });
+      } finally {
+        // No await between releasing the reservation and attaching the new session.
+        releaseCreate?.();
+      }
       createdSessionId = res.sessionId;
       conv = new Conversation(
         {
@@ -525,7 +537,6 @@ export class Hub {
       conv.proc = proc;
       // ★ 新建会话的进程也要登记持有者 —— 走的是 Hub.create 这条独立路径，
       //   不登记的话 dsh_takeover 会把"本服务自己持有的会话"误判成 none 而拒绝抢占。
-      await conv.recordChildProcess(proc);
       if (shared) proc.attach(conv);
       else {
         proc.attachRoutes({
@@ -533,6 +544,7 @@ export class Hub {
           onPermissionRequest: (params) => conv.onPermissionRequest(params),
         });
       }
+      await conv.recordChildProcess(proc);
       // 套用会话级配置（思考深度默认 max；ACP 自己的默认是 Provider default）
       conv.lastConfigApplied = await applySessionConfig(proc, res.sessionId, conv.cfg);
       // ★ 无效的 provider/model 必须 fail fast：旧行为是建出会话、静默回退
@@ -552,16 +564,17 @@ export class Hub {
       }
       // ★ 回读会话自己的权限记录；不一致会在这里失败并走 catch（停进程、删登记）。
       await conv.verifyPermissionRecorded();
+      if (this.shuttingDown) throw new Error('Service is shutting down');
+      this.#removed.delete(conv.id);
+      this.conversations.set(conv.id, conv);
       // 登记工作区，否则这些会话在你的 DSH GUI 里看不到。
-      // ★ 必须容错：registerWorkspace 会写 workspace.json（磁盘满/被占时会抛），
-      //   而它在 this.conversations.set 之前 —— 抛出去就会**丢掉这个会话并泄漏进程**。
+      // 工作区登记失败时，会话本身仍可用。
       try {
         conv.workspace = registerWorkspace(cwd, res.sessionId);
       } catch (e) {
         conv.workspace = { registered: false, error: e.message };
         this.log.info(`[hub] 工作区登记失败（不影响会话可用）: ${e.message}`);
       }
-      this.conversations.set(conv.id, conv);
       await this.save();
       emitLive(
         conv.id,
@@ -629,6 +642,7 @@ export class Hub {
     // 还在跑的回合随本进程一起结束：先同步写"已中断"哨兵。不能等下一个实例的启动恢复 ——
     // 客户端重连时新实例往往在本进程还没退完时就起来了，那时它会把这些标记当成"主人还活着"。
     for (const c of this.conversations.values()) {
+      cancelPendingApprovals(c, 'shutdown');
       for (const run of c.ledger.runs) {
         if (run.status !== 'queued' && run.status !== 'running') continue;
         if (this.#finalizingRuns.has(run)) continue;
@@ -636,27 +650,23 @@ export class Hub {
       }
     }
     const finalizing = Promise.allSettled(this.#finalizingRuns.values());
+    const failed = [];
     try {
       for (const c of this.conversations.values()) {
         if (c.recycling) await c.recycling;
         const proc = c.proc;
         if (proc) {
-          const stopping = typeof proc.detach === 'function' ? proc.detach(c) : proc.stop();
-          c.recycling = stopping
-            .catch(() => false)
-            .finally(() => {
-              if (c.proc === proc) c.proc = null;
-              c.recycling = null;
-            });
-          const stopped = await c.recycling;
-          // 只有确认子进程退出、锁真的释放后才删登记；否则留给下个实例归因。
-          if (stopped) removeMarker(c.id);
-          else this.log.info(`[hub] 关闭 ${c.id} 时进程未确认退出，保留写锁登记`);
+          const stopped = await recycleProcess(c);
+          if (!stopped) {
+            failed.push(c.id);
+            this.log.info(`[hub] 关闭 ${c.id} 时进程未确认退出，保留写锁登记`);
+          }
         }
       }
     } finally {
       await finalizing;
       await this.save();
     }
+    return { failed };
   }
 }

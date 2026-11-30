@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import { L } from '../lang.mjs';
 import { ALLOW_FULL_ACCESS, DSH_HOME, PERMISSION_TIERS, resolveTeamProfile, SHARED_PROCESS } from '../config.mjs';
 import { AcpProcess } from '../acp.mjs';
+import { cancelPendingApprovals } from './approval.mjs';
 import { applySessionConfig } from '../acp-session.mjs';
 import { readConversationMeta } from '../titles.mjs';
-import { writeTombstone } from '../hub-store.mjs';
+import { isForgotten, writeTombstone } from '../hub-store.mjs';
 import { removeLive } from '../live.mjs';
 import { removeWorktree } from '../worktree.mjs';
 import {
@@ -17,6 +18,7 @@ import {
   isLeaseError,
   isPidAlive,
   killHolderChild,
+  readMarker,
   removeMarker,
 } from '../locks.mjs';
 
@@ -72,8 +74,20 @@ export async function verifyPermissionRecorded(conv, ctx, { attempts = undefined
 
 /** @param {import('../types.mjs').ConversationContext} ctx */
 export async function ensureAlive(conv, ctx, { retried = false } = {}) {
+  ctx.assertNotForgotten();
+  if (conv.ensuring) return conv.ensuring;
+  const ensuring = resumeAttempt(conv, ctx, retried).finally(() => {
+    if (conv.ensuring === ensuring) conv.ensuring = null;
+  });
+  conv.ensuring = ensuring;
+  return ensuring;
+}
+
+/** @param {import('../types.mjs').ConversationContext} ctx */
+async function resumeAttempt(conv, ctx, retried) {
   const { hub } = ctx;
   if (conv.recycling) await conv.recycling;
+  ctx.assertNotForgotten();
   if (conv.proc?.quarantined) throw new Error('ACP process quarantined by the turn watchdog');
   if (conv.proc?.alive) return conv.proc;
   if (conv.permission === 'danger-full-access' && !ALLOW_FULL_ACCESS) {
@@ -103,13 +117,17 @@ export async function ensureAlive(conv, ctx, { retried = false } = {}) {
     proc.start();
     conv.proc = proc;
   }
+  let markerWritten = false;
   try {
     await proc.initialize();
     await proc.request('session/resume', { sessionId: conv.id, cwd: conv.cwd, mcpServers: [] });
     conv.lastConfigApplied = await applySessionConfig(proc, conv.id, conv.cfg);
     for (const f of conv.lastConfigApplied.failed) hub.log.info(`[conv ${conv.id}] ${f}`);
     await conv.verifyPermissionRecorded();
+    ctx.assertNotForgotten();
     await conv.recordChildProcess(proc);
+    markerWritten = true;
+    ctx.assertNotForgotten();
     conv.lockConflict = null;
     hub.log.info(`[conv ${conv.id}] 已 resume`);
     return proc;
@@ -118,11 +136,16 @@ export async function ensureAlive(conv, ctx, { retried = false } = {}) {
       const tail = proc.stderrTail;
       if (tail) hub.log.dshStderr?.(`[conv ${conv.id}] ${e.method} 超时时 DSH stderr 尾部:\n${tail}`);
     }
-    if (conv.proc === proc) conv.proc = null;
-    const stopped = shared
-      ? await proc.detach(conv).catch(() => false)
-      : await proc.stop().catch(() => false);
-    if (stopped) removeMarker(conv.id);
+    // A release can interrupt an in-flight resume. Join its teardown and never
+    // start a replacement for a process that the caller just asked to close.
+    const releasing = conv.recycling;
+    const ownsAttempt = conv.proc === proc;
+    let stopped;
+    if (releasing) stopped = await releasing;
+    else if (!ownsAttempt) stopped = !proc.alive && !proc.quarantined;
+    else stopped = shared ? await proc.detach(conv).catch(() => false) : await proc.stop().catch(() => false);
+    if (conv.proc === proc && (stopped || !proc.quarantined)) conv.proc = null;
+    if (markerWritten && stopped) removeMarker(conv.id);
     if (isLeaseError(e.message)) {
       const holder = classifyHolder(conv.id, { knownChildPid: conv.lastChildPid });
       conv.lockConflict = {
@@ -144,9 +167,9 @@ export async function ensureAlive(conv, ctx, { retried = false } = {}) {
       };
       throw Object.assign(new Error(describeLeaseConflict(conv.id, holder)), { code: 'session-writer-held', holder });
     }
-    if (e?.code === 'ACP_TIMEOUT' && !retried && stopped && !proc.alive) {
+    if (e?.code === 'ACP_TIMEOUT' && !retried && !releasing && ownsAttempt && stopped && !proc.alive) {
       hub.log.info(`[conv ${conv.id}] ${e.method ?? 'ACP'} 超时（${e.timeoutMs ?? '?'}ms），已回收该进程；重建进程重试一次`);
-      return ensureAlive(conv, ctx, { retried: true });
+      return resumeAttempt(conv, ctx, true);
     }
     throw new Error(L(`恢复会话失败（已作废该进程，下次调用会重建）：${e.message}`, `Failed to resume conversation (process discarded; next call will recreate it): ${e.message}`));
   }
@@ -157,7 +180,7 @@ export async function takeover(conv, ctx, { force = false } = {}) {
   const { hub, getLastChildStartedAt } = ctx;
   const report = { conversation_id: conv.id, ok: false, holder_kind: null, killed_pid: null, message: '' };
 
-  if (conv.proc?.alive) {
+  if (conv.proc?.alive && !conv.ensuring) {
     report.ok = true;
     report.message = L('本进程已经持有该会话，无需抢占。', 'This server already holds the conversation; no takeover needed.');
     return report;
@@ -227,11 +250,11 @@ export async function takeover(conv, ctx, { force = false } = {}) {
     return report;
   }
   report.killed_pid = killTarget;
-  removeMarker(conv.id, { force: true });
   for (let i = 0; i < 20; i++) {
     if (!isPidAlive(killTarget)) break;
     await new Promise((r) => setTimeout(r, 250));
   }
+  if (!isPidAlive(killTarget)) removeMarker(conv.id, { force: true });
   try {
     await conv.ensureAlive();
     report.ok = true;
@@ -249,9 +272,36 @@ export async function takeover(conv, ctx, { force = false } = {}) {
   return report;
 }
 
+/** Reserve teardown before session/close or a stop can yield to a new turn. */
+export function recycleProcess(conv, { closeSession = false } = {}) {
+  if (conv.recycling) return conv.recycling;
+  const proc = conv.proc;
+  const pid = proc?.pid;
+  let quarantined = false;
+  const recycling = Promise.resolve().then(async () => {
+    quarantined = Boolean(proc?.quarantined);
+    if (quarantined) return proc.abort?.() ?? proc.stop?.({ graceMs: 0, signal: 'SIGKILL' });
+    if (!proc?.alive) return true;
+    if (typeof proc.detach === 'function') return proc.detach(conv);
+    if (closeSession) {
+      try { await proc.request('session/close', { sessionId: conv.id }, 10_000); } catch {}
+    }
+    return proc.stop();
+  }).catch(() => false).then((stopped) => {
+    if (stopped === true && (!conv.ensuring || readMarker(conv.id)?.child_pid === pid)) removeMarker(conv.id);
+    if (conv.proc === proc && (stopped === true || (!quarantined && !proc?.quarantined))) conv.proc = null;
+    return stopped === true;
+  }).finally(() => {
+    if (conv.recycling === recycling) conv.recycling = null;
+  });
+  conv.recycling = recycling;
+  return recycling;
+}
+
 /** @param {import('../types.mjs').ConversationContext} ctx */
 export async function closeConversation(conv, ctx, { forget = false } = {}) {
   const { hub, activity } = ctx;
+  const wasBusy = conv.busy;
   if (forget) {
     const holder = conv.proc?.alive ? null : classifyHolder(conv.id, { knownChildPid: conv.lastChildPid });
     if (holder?.kind === 'live-mcp') {
@@ -267,40 +317,9 @@ export async function closeConversation(conv, ctx, { forget = false } = {}) {
     for (const item of [...conv.queue]) conv.queueRemove(item.run.run_id);
   }
   if (conv.recycling) await conv.recycling;
-  const proc = conv.proc;
-  let stopped = true;
-  if (proc?.alive) {
-    if (typeof proc.detach === 'function') {
-      conv.recycling = proc.detach(conv).finally(() => {
-        if (conv.proc === proc) conv.proc = null;
-        conv.recycling = null;
-      });
-      stopped = await conv.recycling;
-    } else {
-      try {
-        await proc.request('session/close', { sessionId: conv.id }, 10_000);
-      } catch {}
-      conv.recycling = proc
-        .stop()
-        .catch(() => false)
-        .finally(() => {
-          if (conv.proc === proc) conv.proc = null;
-          conv.recycling = null;
-        });
-      stopped = await conv.recycling;
-    }
-  } else if (conv.proc === proc) {
-    conv.proc = null;
-  }
-
-  for (const [apId, p] of conv.pendingApprovals) {
-    try { p.resolve({ outcome: { outcome: 'cancelled' } }); } catch {}
-    activity.approvalDecided(apId, 'close', null, 'cancelled');
-  }
-  conv.pendingApprovals.clear();
-
-  if (stopped) removeMarker(conv.id);
-  else {
+  cancelPendingApprovals(conv, 'close', activity);
+  const stopped = await recycleProcess(conv, { closeSession: true });
+  if (!stopped) {
     hub.log.info(`[conv ${conv.id}] 进程未能确认退出，保留写锁登记以便后续归因`);
     if (forget) {
       return {
@@ -324,6 +343,7 @@ export async function closeConversation(conv, ctx, { forget = false } = {}) {
       };
     }
     await hub.remove(conv.id);
+    if (wasBusy) await conv.waitIdle(10_000);
     removeLive(conv.id);
     if (conv.worktree) {
       const worktree = await removeWorktree(conv.worktree);
@@ -331,7 +351,7 @@ export async function closeConversation(conv, ctx, { forget = false } = {}) {
     }
   } else {
     await hub.save();
-    activity.emit('conv.close', { stopped });
+    if (!isForgotten(conv.id)) activity.emit('conv.close', { stopped });
   }
   return {
     closed: stopped,

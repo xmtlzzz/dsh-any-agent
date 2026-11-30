@@ -79,7 +79,7 @@ export class AcpProcess {
   }
 
   get alive() {
-    return this.#child !== null && this.#child.exitCode === null && !this.#stopping;
+    return this.#child !== null && this.#child.exitCode === null && this.#child.signalCode === null && !this.#stopping;
   }
 
   /** 子进程 PID（供写锁登记使用）；未启动或已退出时为 null。 */
@@ -168,26 +168,35 @@ export class AcpProcess {
       this.initialized = false;
       this.#notifyExit(error.message);
     };
-    child.stdout.on('data', (d) => this.#onData(d));
+    child.stdout.on('data', (d) => this.#onLines(this.#lineDecoder.push(d)));
+    child.stdout.once('end', () => this.#onLines(this.#lineDecoder.end()));
     // ★ stdio 的 'error' 必须常驻监听：子进程退出与下一次写入之间存在竞态，
     //   未监听的 EPIPE 会以未处理错误终止**整个 MCP 进程**（连带所有会话）。
     const streamError = (e) => {
       this.#log.info(`[acp] 子进程 stdio 错误: ${e.message}`);
+      // While stopping, only a confirmed exit can release a quarantined child's identity.
+      if (this.#stopping && child.exitCode === null && child.signalCode === null) return;
       failChild(new Error(L(`DSH 进程 stdio 不可用: ${e.message}`, `DSH process stdio is unavailable: ${e.message}`), { cause: e }));
     };
     child.stdin.on('error', streamError);
     child.stdout.on('error', streamError);
     child.stderr.on('error', streamError);
-    child.stderr.on('data', (d) => {
-      for (const line of this.#errDecoder.push(d)) {
-        if (!line.trim()) continue;
-        this.#stderrTail.push(line.trim());
+    const onStderr = (lines) => {
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        // Copy the bounded text so its slice cannot retain the original chunk.
+        const tail = trimmed.length > 2048 ? trimmed.slice(0, 2047) + '…' : trimmed;
+        this.#stderrTail.push(Buffer.from(tail, 'utf16le').toString('utf16le'));
         if (this.#stderrTail.length > STDERR_TAIL_LINES) this.#stderrTail.shift();
         // 只有显式开启 DSH_MCP_LOG_STDERR 才会把它打到 stderr
-        this.#log.dshStderr(`[dsh stderr] ${line.trim()}`);
+        this.#log.dshStderr(`[dsh stderr] ${trimmed}`);
       }
-    });
-    child.on('exit', (code) => {
+    };
+    child.stderr.on('data', (d) => onStderr(this.#errDecoder.push(d)));
+    child.stderr.once('end', () => onStderr(this.#errDecoder.end()));
+    // Stdio can still contain the final reply after the process exit event.
+    child.on('close', (code) => {
       failChild(new Error(L(`DSH 进程退出（code=${code}）`, `DSH process exited (code=${code})`)));
       this.#log.debug(`[acp] 进程退出 code=${code}`);
     });
@@ -200,8 +209,8 @@ export class AcpProcess {
     return this;
   }
 
-  #onData(chunk) {
-    for (const line of this.#lineDecoder.push(chunk)) {
+  #onLines(lines) {
+    for (const line of lines) {
       if (!line.trim()) continue;
       let msg;
       try {
@@ -260,15 +269,13 @@ export class AcpProcess {
   }
 
   async #handleIncomingRequest(msg) {
-    let result = {};
+    if (msg.method !== 'session/request_permission') {
+      this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found: ' + msg.method } });
+      return;
+    }
+    let result;
     try {
-      if (msg.method === 'session/request_permission') {
-        result = (await this.#onPermissionRequest?.(msg.params ?? {})) ?? {
-          outcome: { outcome: 'cancelled' },
-        };
-      } else {
-        this.#log.debug(`[acp] 未处理的客户端请求: ${msg.method}`);
-      }
+      result = (await this.#onPermissionRequest?.(msg.params ?? {})) ?? { outcome: { outcome: 'cancelled' } };
     } catch (e) {
       this.#log.debug(`[acp] 处理 ${msg.method} 失败: ${e.message}`);
       result = { outcome: { outcome: 'cancelled' } };
@@ -278,8 +285,12 @@ export class AcpProcess {
 
   #write(obj) {
     if (!this.#child?.stdin?.writable) return false;
-    this.#child.stdin.write(JSON.stringify(obj) + '\n');
-    return true;
+    try {
+      this.#child.stdin.write(JSON.stringify(obj) + '\n');
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**

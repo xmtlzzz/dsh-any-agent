@@ -24,6 +24,10 @@ const check = (name, cond, detail = '') => {
 const hub = { save() {}, log: { info() {}, debug() {} } };
 const conv = new Conversation({ id: '00000000-0000-0000-0000-000000000000', cwd: process.cwd() }, hub);
 conv.currentTurn = 1;
+conv.pushOut('text', '');
+const empty = conv.readOut({ cursor: -1 });
+check('Empty text and a negative cursor leave an empty buffer at revision zero',
+  empty.cursor === 0 && empty.entries.length === 0 && !empty.gap);
 
 console.log('\n[1] 首次读取');
 conv.pushOut('text', 'AAA');

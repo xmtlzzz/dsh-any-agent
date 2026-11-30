@@ -12,29 +12,47 @@ import { StringDecoder } from 'node:string_decoder';
 export class LineDecoder {
   #decoder = new StringDecoder('utf8');
   #buf = '';
+  #skipping = false;
+  #maxLineChars;
+  #onOverflow;
+
+  constructor({ maxLineChars = 16 * 1024 * 1024, onOverflow = undefined } = {}) {
+    if (!Number.isSafeInteger(maxLineChars) || maxLineChars < 0) throw new RangeError('Invalid maxLineChars');
+    this.#maxLineChars = maxLineChars;
+    this.#onOverflow = onOverflow;
+  }
 
   /** 喂一个 Buffer；返回本轮切出的完整行（不含换行符）。 */
   push(chunk) {
-    this.#buf += this.#decoder.write(chunk);
-    return this.#drain(false);
+    return this.#drain(this.#decoder.write(chunk), false);
   }
 
   /** EOF：把 decoder 里残留的半个字符和最后一行一起吐出来。 */
   end() {
-    this.#buf += this.#decoder.end();
-    return this.#drain(true);
+    return this.#drain(this.#decoder.end(), true);
   }
 
-  #drain(flush) {
+  #drain(chunk, flush) {
     const lines = [];
-    let i;
-    while ((i = this.#buf.indexOf('\n')) !== -1) {
-      lines.push(this.#buf.slice(0, i));
-      this.#buf = this.#buf.slice(i + 1);
-    }
-    if (flush && this.#buf) {
-      lines.push(this.#buf);
+    let start = 0;
+    for (;;) {
+      const newline = chunk.indexOf('\n', start);
+      const end = newline < 0 ? chunk.length : newline;
+      if (!this.#skipping) {
+        if (this.#buf.length + end - start > this.#maxLineChars) {
+          this.#buf = '';
+          this.#skipping = true;
+          this.#onOverflow?.();
+        } else {
+          this.#buf += chunk.slice(start, end);
+          if (newline >= 0 || (flush && this.#buf)) lines.push(this.#buf);
+        }
+      }
+      if (newline < 0 && !flush) break;
       this.#buf = '';
+      this.#skipping = false;
+      if (newline < 0) break;
+      start = newline + 1;
     }
     return lines;
   }

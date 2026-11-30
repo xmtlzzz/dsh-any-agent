@@ -67,6 +67,7 @@ export class Conversation {
     this.proc = null;
     this.busy = false;
     this.recycling = null;
+    this.ensuring = null;
     this.lastChildPid = null;
     this.lockConflict = null;
     /** @type {Map<string, import('./types.mjs').PendingApprovalEntry>} */
@@ -178,7 +179,7 @@ export class Conversation {
       last_used_at: new Date(this.lastUsedAt).toISOString(),
       model: meta?.model ?? null,
       reasoning_effort: this.cfg.reasoningEffort,
-      model_config: this.cfg.provider ? `${this.cfg.provider}/${this.cfg.model}` : null,
+      model_config: this.cfg.provider && this.cfg.model ? `${this.cfg.provider}/${this.cfg.model}` : null,
       config_applied: this.lastConfigApplied?.applied ?? null,
       config_failed: this.lastConfigApplied?.failed?.length ? this.lastConfigApplied.failed : null,
       workspace_registered: this.workspace?.registered ?? null,
@@ -218,7 +219,7 @@ export class Conversation {
           c.answerBreak = false;
         }
         c.answer += chunk;
-        this.pushOut('text', chunk);
+        if (chunk) this.pushOut('text', chunk);
         break;
       }
       case 'agent_thought_chunk':
@@ -268,7 +269,6 @@ export class Conversation {
 
   onProcessExit() {
     this.proc = null;
-    this.recycling = null;
   }
 
   async prompt(text, opts) { return runTurn(this, this.#ctx(), text, opts); }
@@ -342,7 +342,7 @@ export class Conversation {
     this.#activity.emit(
       'run.queued',
       { run: run.run_id, position, cwd: this.cwd },
-      { prompt_preview: livePreview(run.prompt_preview, 200) },
+      { prompt_preview: livePreview(text, 200) },
     );
     return { run, position, deduped: false };
   }
@@ -427,7 +427,7 @@ export class Conversation {
     const run = this.createRun(message, { clientRunId, review });
     if (!this.busy) {
       const r = await this.prompt(message, { reasoning, timeoutMs, run, via: 'interject', waitSignal });
-      return { ...r, interjected: 'idle', waited_ms: 0 };
+      return { ...r, ...(r?.still_running ? { turn_waited_ms: r.waited_ms } : {}), interjected: 'idle', waited_ms: 0 };
     }
     const t0 = now();
     if (mode === 'interject') {
@@ -454,6 +454,6 @@ export class Conversation {
       throw err;
     }
     const r = await this.prompt(message, { reasoning, timeoutMs, run, via: mode === 'queue' ? 'queue' : 'interject', waitSignal });
-    return { ...r, interjected: mode, waited_ms: waited };
+    return { ...r, ...(r?.still_running ? { turn_waited_ms: r.waited_ms } : {}), interjected: mode, waited_ms: waited };
   }
 }

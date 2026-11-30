@@ -11,6 +11,9 @@
  *   6. Hub.create(isolation='worktree') 用 worktree 当会话目录，并把它记进注册表。
  */
 import { execFileSync } from 'node:child_process';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { mock } from 'node:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -72,6 +75,26 @@ try {
     const usage = await inspectWorktrees(wtRoot);
     const sample = await inspectWorktrees(wtRoot, 0);
     return usage.count === 1 && usage.complete && usage.bytes > 0 && sample.count === 1 && !sample.complete;
+  });
+  await check('A vanished file leaves a partial size without skipping its siblings', async () => {
+    const scan = join(root, 'scan');
+    const dir = join(scan, 'repo-20261130-120000-abcd');
+    mkdirSync(dir, { recursive: true });
+    for (const name of ['a', 'b', 'c']) writeFileSync(join(dir, name), '123');
+    let count = 0;
+    const stat = fsPromises.lstat;
+    const stub = mock.method(fsPromises, 'lstat', (path) => {
+      if (++count === 1) throw Object.assign(new Error('vanished'), { code: 'ENOENT' });
+      return stat(path);
+    });
+    try {
+      syncBuiltinESMExports();
+      const usage = await inspectWorktrees(scan);
+      return usage.count === 1 && !usage.complete && usage.bytes === 6;
+    } finally {
+      stub.mock.restore();
+      syncBuiltinESMExports();
+    }
   });
   await check('目录在 worktree 根下、不在仓库里', () => wt.path.startsWith(wtRoot + sep) && !resolve(wt.path).startsWith(repo + sep));
   await check('分支名 dsh/… 且已建出', () => /^dsh\/\d{8}-\d{6}-[0-9a-f]{4}$/.test(wt.branch) && branches(repo).includes(wt.branch), wt.branch);

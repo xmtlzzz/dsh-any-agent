@@ -30,6 +30,9 @@ const now = () => Date.now();
  */
 export async function adoptConversationFromDisk(hub, id) {
   const found = await findSessionHeaderStatus(id);
+  if (isForgotten(id)) return null;
+  const existing = hub.conversations.get(id);
+  if (existing) return existing;
   if (found.status === 'error') {
     throw new Error(L(`无法读取会话 ${id} 的会话头：${found.reason}`, `Cannot read the session header of ${id}: ${found.reason}`));
   }
@@ -79,7 +82,7 @@ export async function adoptConversationFromDisk(hub, id) {
   try {
     await hub.save();
   } catch (error) {
-    hub.conversations.delete(id);
+    if (hub.conversations.get(id) === conv) hub.conversations.delete(id);
     throw error;
   }
   hub.log.info(`[hub] 从会话存储吸收了 ${id}（注册表里没有，但磁盘上有；权限档沿用 ${permission}）`);

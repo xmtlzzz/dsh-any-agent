@@ -35,6 +35,7 @@ export class OutBuffer {
 
   /** 追加一条输出；正文的流式增量合并进同一轮的上一条正文。 */
   push(kind, text, extra, turn) {
+    if (kind === 'text' && !text) return;
     const last = this.entries[this.entries.length - 1];
     // 工具更新是**快照**（`read [completed]`），不是增量：同一个 tool_call_id 原地替换，
     // 不同的工具调用各占一条。旧实现按 kind 拼接，三个工具会挤成
@@ -50,7 +51,7 @@ export class OutBuffer {
     }
     // 只有正文是流式增量，才需要合并；user/turn/tool 都是独立事件，合并会把
     // “第 N 轮开始”与“第 N 轮结束”拼成一条（空回合时）。
-    if (kind === 'text' && last && last.kind === kind && last.turn === turn && text) {
+    if (kind === 'text' && last && last.kind === kind && last.turn === turn) {
       last.text = cap(last.text + text);
       last.at = now();
       // ★ 合并进已有条目也必须推进修订号。否则游标已经读过这条的调用方
@@ -81,7 +82,7 @@ export class OutBuffer {
    * 条目被追加时会再次返回（调用方按 seq 替换全文）。
    */
   read({ cursor = 0, limit = 200 } = {}) {
-    const cur = Number.isFinite(cursor) ? cursor : 0;
+    const cur = Number.isFinite(cursor) && cursor > 0 ? cursor : 0;
     // limit 必须清洗：负数会被 slice 解释成“从头到尾少一条”，0 会让调用方原地空转。
     const n = Number.isFinite(limit) ? Math.max(1, Math.min(Math.floor(limit), MAX_OUT_ENTRIES)) : 200;
     // ★ 分页必须按**修订号**取，不能按数组顺序：工具条目的状态更新是原地替换并推进修订号，

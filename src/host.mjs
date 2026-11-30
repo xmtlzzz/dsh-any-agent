@@ -12,6 +12,7 @@
  */
 
 import { AcpProcess } from './acp.mjs';
+import { readMarker, removeMarker } from './locks.mjs';
 import { L } from './lang.mjs';
 
 const now = () => Date.now();
@@ -26,6 +27,7 @@ export class SessionHost {
     this.proc = null;
     this.initializing = null;
     this.stopping = null;
+    this.pendingCreates = 0;
     /** sessionId → Conversation */
     this.conversations = new Map();
     this.lastUsedAt = now();
@@ -66,6 +68,11 @@ export class SessionHost {
   attach(conv) {
     this.conversations.set(conv.id, conv);
     this.lastUsedAt = now();
+  }
+
+  reserveCreate() {
+    this.pendingCreates++;
+    return () => { this.pendingCreates--; };
   }
 
   /** 拉起并完成 ACP 握手；并发调用共享同一个 in-flight promise。 */
@@ -137,10 +144,16 @@ export class SessionHost {
     if (this.aborting) return this.aborting;
     const proc = this.proc;
     if (!proc) return Promise.resolve(true);
+    const pid = proc.pid;
     this.hub?.forgetHost?.(this);
-    this.aborting = proc.abort()
+    this.aborting = (proc.abort?.() ?? proc.stop({ graceMs: 0, signal: 'SIGKILL' }))
       .then((stopped) => {
-        if (stopped) this.#onExit(proc, 'ACP process stopped by the turn watchdog');
+        if (stopped === true && this.proc === proc) {
+          for (const conv of this.conversations.values()) {
+            if (conv.proc === this && readMarker(conv.id)?.child_pid === pid) removeMarker(conv.id);
+          }
+          this.#onExit(proc, 'ACP process stopped by the turn watchdog');
+        }
         return stopped;
       })
       .finally(() => { this.aborting = null; });
@@ -152,7 +165,7 @@ export class SessionHost {
    * 最后一个会话离开时停掉进程。
    */
   async detach(conv, { closeSession = true } = {}) {
-    if (this.aborting) return this.aborting;
+    if (this.quarantined) return this.abort();
     let closed = true;
     if (closeSession && this.proc?.alive && this.conversations.has(conv.id)) {
       try {
@@ -163,16 +176,17 @@ export class SessionHost {
         if (!closed) this.log?.info?.(`[host] session/close 失败，会话可能仍持有写锁: ${conv.id}: ${e.message}`);
       }
     }
+    if (this.quarantined) return this.abort();
     this.conversations.delete(conv.id);
     // 最后一个会话离开时停进程，锁随进程一起释放，此时以 stop 的结果为准。
-    if (this.conversations.size === 0) return this.stop();
+    if (this.conversations.size === 0 && !this.pendingCreates) return this.stop();
     // ★ 进程还载着别的会话、close 又没被确认：不能报告已释放，调用方据此保留写锁登记（审计 B05）。
     return closed;
   }
 
   /** 只有在没有会话附加时才真正停进程。 */
   async stop() {
-    if (this.conversations.size > 0) return true;
+    if (this.conversations.size > 0 || this.pendingCreates) return true;
     if (this.stopping) return this.stopping;
     const proc = this.proc;
     this.proc = null;
@@ -187,7 +201,7 @@ export class SessionHost {
         this.stopping = null;
         // ★ 停的过程中同一宿主可能已经拉起新进程、挂上新会话：那时不能把宿主移出进程池，
         //   否则抢占检查（hostVictimsOf）就查不到新进程上的会话（审计 C05）。
-        if (!this.proc && this.conversations.size === 0) this.hub?.forgetHost?.(this);
+        if (!this.proc && this.conversations.size === 0 && !this.pendingCreates) this.hub?.forgetHost?.(this);
       });
     return this.stopping;
   }

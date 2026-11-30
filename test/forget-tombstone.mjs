@@ -121,8 +121,7 @@ console.log('\n[5] ★ forget 前已排队的任务不会在 forget 之后被派
   for (let i = 0; i < 300 && proc.prompts < 1; i++) await new Promise((r) => setTimeout(r, 10));
   const queued = q.enqueue('排队任务').run;
   const r = await q.close({ forget: true });
-  // The stopped turn may still be saving its final Git snapshot.
-  await q.waitIdle(10_000);
+  check('Forget returns after the stopped turn has finalized', !q.busy);
   check('forget 成功', r.forgotten === true, JSON.stringify(r));
   check('★ 排队任务没有被发出（session/prompt 只有 1 次）', proc.prompts === 1, String(proc.prompts));
   check('排队任务以 cancelled 收尾', queued.status === 'cancelled', queued.status);
@@ -135,6 +134,47 @@ console.log('\n[5] ★ forget 前已排队的任务不会在 forget 之后被派
 }
 
 console.log('\n[6] ★ 墓碑写不进去时 forget 不报成功、也不从注册表移除（审计 B04）');
+{
+  const { writeTombstone } = await import('../src/hub-store.mjs');
+  const c = new Conversation({ id: 'close-in-progress', cwd: root }, hub);
+  const sessionClosed = Promise.withResolvers();
+  const stopping = Promise.withResolvers();
+  const exited = Promise.withResolvers();
+  c.proc = {
+    alive: true,
+    request: () => sessionClosed.promise,
+    stop: () => { stopping.resolve(); return exited.promise; },
+  };
+  const closing = c.close();
+  const recycling = c.recycling;
+  const resuming = c.ensureAlive().then(() => null, (e) => e);
+  sessionClosed.resolve();
+  await stopping.promise;
+  check('Dedicated session close and process stop share one synchronous reservation',
+    Boolean(recycling) && c.recycling === recycling);
+  writeTombstone(c.id);
+  exited.resolve(true);
+  await closing;
+  check('Resume waiting on recycling observes forget before acquiring a new process',
+    /forget/.test((await resuming)?.message) && c.proc === null && c.ensuring === null);
+}
+{
+  const { writeTombstone } = await import('../src/hub-store.mjs');
+  const c = new Conversation({ id: 'forgot-during-dispatch', cwd: root }, hub);
+  let stopped = false;
+  c.ensureAlive = async () => {
+    c.proc = {
+      alive: true,
+      request: async (method) => { if (method !== 'session/close') throw new Error('unexpected dispatch'); },
+      stop: async () => { stopped = true; return true; },
+    };
+    writeTombstone(c.id);
+    return c.proc;
+  };
+  const error = await c.prompt('forgotten turn').catch((e) => e);
+  check('A process obtained immediately before forget is closed before dispatch',
+    stopped && !c.proc && /forget/.test(error.message));
+}
 {
   // 墓碑目录在模块加载时定下，所以放到子进程里：让它的父路径是一个文件，mkdir 必然失败。
   writeFileSync(join(root, 'blocker'), 'not a directory');
@@ -195,6 +235,11 @@ console.log('\n[7] ★ 两个实例共用注册表：后保存的不覆盖对方
 
   await A.remove('multi-z');
   check('本实例主动移除的条目不会被合并回来', !JSON.parse(readFileSync(process.env.DSH_MCP_STATE, 'utf8')).conversations.some((c) => c.id === 'multi-z'));
+  B.conversations.set('multi-z', mk(B, 'multi-z'));
+  await B.save();
+  await A.save();
+  check('Later saves preserve an explicitly restored registry entry',
+    JSON.parse(readFileSync(process.env.DSH_MCP_STATE, 'utf8')).conversations.some((c) => c.id === 'multi-z'));
 
   console.log('\n[8] ★ 另一个活着的实例握着写锁时，这边不能 forget（审计 C03）');
   const locksUrl = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'locks.mjs')).href;

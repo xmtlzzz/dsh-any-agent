@@ -54,7 +54,10 @@ export async function inspectWorktrees(root = WORKTREES_DIR, limit = 2048) {
         if (++visited > limit) return { ...result, complete: false };
         const path = join(dir, entry.name);
         if (entry.isDirectory()) dirs.push(path);
-        else if (entry.isFile()) result.bytes += (await lstat(path)).size;
+        else if (entry.isFile()) {
+          try { result.bytes += (await lstat(path)).size; }
+          catch { result.complete = false; }
+        }
       }
     } catch { result.complete = false; }
   }
@@ -73,7 +76,7 @@ async function git(cwd, args, root) {
   // `status`（含 `worktree remove` 内部的那次）跑 clean。一律置空，同 git-snapshot.mjs。
   const noFilters = await filterOverrides(cwd);
   const { stdout } = await execGit(
-    ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${noHooksDir(root)}`, ...noFilters, ...args],
+    ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${noHooksDir(root)}`, ...noFilters, ...args],
     { cwd, encoding: 'utf8', timeout: 120_000, windowsHide: true, maxBuffer: 16 << 20, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } },
   );
   return stdout.trim();
@@ -111,7 +114,7 @@ export async function createWorktree(cwd, { root = WORKTREES_DIR } = {}) {
   const branch = `dsh/${slug}`;
   const path = join(root, `${safeName(basename(repo))}-${slug}`);
   await git(repo, ['worktree', 'add', '-b', branch, path, base], root);
-  const mainDirty = (await git(repo, ['status', '--porcelain'], root).catch(() => '')) !== '';
+  const mainDirty = (await git(repo, ['status', '--porcelain', '--ignore-submodules=dirty'], root).catch(() => '')) !== '';
   // cwd 在仓库里的子目录由 git 自己给（`pkg/sub/`，根目录为空）。不能拿 cwd 和 show-toplevel 做路径
   // 比较：git 给的是解析后的路径，cwd 可能是 junction / 符号链接 / 8.3 短名（GitHub 的 Windows runner
   // 上临时目录就是 RUNNER~1），两边写法不同会被当成"不在仓库里"。
@@ -139,7 +142,7 @@ export async function removeWorktree(wt, { root = WORKTREES_DIR } = {}) {
   const info = { path: wt.path, branch: wt.branch ?? null };
   if (!existsSync(wt.path)) return { removed: false, reason: 'missing', ...info };
   try {
-    const dirty = (await git(wt.path, ['status', '--porcelain'], root)) !== '';
+    const dirty = (await git(wt.path, ['status', '--porcelain', '--ignore-submodules=dirty'], root)) !== '';
     if (dirty) return { removed: false, reason: 'dirty', ...info };
     await git(wt.repo ?? wt.path, ['worktree', 'remove', wt.path], root);
     return { removed: true, ...info };

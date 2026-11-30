@@ -11,6 +11,7 @@
 
 import { L } from './lang.mjs';
 import { normalizeReviewMode } from './review.mjs';
+import { sanitizeApprovalContext } from './redact.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 
 /** 保留的回合记录条数（run 结果含正文，所以只留最近若干条）。 */
@@ -20,7 +21,10 @@ const MAX_RUN_PREVIEW = 200;
 /** 队列上限。 */
 export const MAX_QUEUE = 8;
 
-export const previewOf = (text) => (text.length > MAX_RUN_PREVIEW ? `${text.slice(0, MAX_RUN_PREVIEW)}…` : text);
+export function previewOf(text) {
+  const clean = sanitizeApprovalContext(text, 'prompt_preview');
+  return clean.length > MAX_RUN_PREVIEW ? `${clean.slice(0, MAX_RUN_PREVIEW)}…` : clean;
+}
 
 export function keyedRunId(clientRunId) {
   return `run-key-${createHash('sha256').update(clientRunId).digest('hex')}`;

@@ -129,5 +129,19 @@ console.log('\n[6] MCP 取消停止进度和回包');
   }
 }
 
+{
+  const frames = [];
+  output.on('data', (chunk) => frames.push(JSON.parse(chunk)));
+  send({ id: 'roots-init', method: 'initialize', params: { capabilities: { roots: {} } } });
+  let resolved = false;
+  const pending = server.projectDir().then((dir) => { resolved = dir === null; });
+  input.end(JSON.stringify({ jsonrpc: '2.0', id: 'eof', method: 'ping' }));
+  await new Promise((resolve) => setImmediate(resolve));
+  check('EOF handles the final request without a newline', frames.some((f) => f.id === 'eof' && f.result));
+  check('Disconnect resolves the pending roots request in the same event loop turn',
+    resolved && frames.some((f) => f.method === 'roots/list'));
+  await pending;
+}
+
 console.log(`\n===== progress: passed ${passed}, failed ${failed} =====`);
 process.exit(failed ? 1 : 0);

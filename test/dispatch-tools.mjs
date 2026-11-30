@@ -170,6 +170,23 @@ function raceConv(id, coldMs = 0) {
   return { c, proc };
 }
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+for (const policy of ['auto-allow', 'auto-deny']) {
+  const { c, proc } = raceConv('interject-' + policy);
+  c.onApproval = policy;
+  hub.conversations.set(c.id, c);
+  if (policy === 'auto-deny') await c.prompt('previous turn', { wait: false });
+  const receipt = await handlers.dsh_interject({ conversation_id: c.id, message: 'continue', timeout_ms: 10 });
+  check('Timed-out ' + policy + ' interjection returns the turn wait and background commands', () => {
+    assert.equal(receipt.structured.interjected, policy === 'auto-deny' ? 'interject' : 'idle');
+    assert.ok(receipt.structured.waited_ms >= 0);
+    assert.equal(receipt.structured.turn_waited_ms, 10);
+    assert.equal(receipt.structured.still_running, true);
+    assert.match(receipt.text, /Bash\(run_in_background\)/);
+    assert.ok(receipt.text.includes(receipt.structured.sentinel_file_posix));
+  });
+  proc.end();
+  await c.waitIdle();
+}
 {
   // 审计 C02：冷启动（拉进程 + resume）期间 dsh_interrupt 成功，原任务就不能再发出去。
   const { c, proc } = raceConv('race-cold-interrupt', 200);

@@ -23,6 +23,7 @@ process.env.DSH_MCP_LOCKS_DIR = join(testHome, 'locks');
 process.on('exit', () => rmSync(testHome, { recursive: true, force: true }));
 const { SessionHost } = await import('../src/host.mjs');
 const { Conversation, Hub } = await import('../src/hub.mjs');
+const { readMarker, writeMarker } = await import('../src/locks.mjs');
 const { SHARED_PROCESS } = await import('../src/config.mjs');
 const { rssMb, refreshRssMap } = await import('../src/procstat.mjs');
 
@@ -107,7 +108,92 @@ check('共享宿主转发生效的团队 profile', () => assert.deepEqual(host.t
 proc.teamProfile = { profile: 'dsh-team', backend: 'experimental' };
 check('实验版团队模式也跟随底层进程', () => assert.equal(host.teamProfile.backend, 'experimental'));
 
+{
+  const creating = Promise.withResolvers();
+  const newSession = Promise.withResolvers();
+  const recording = Promise.withResolvers();
+  const identity = Promise.withResolvers();
+  class CreatingAcp extends FakeAcp {
+    request(method, params) {
+      if (method !== 'session/new') return super.request(method, params);
+      creating.resolve();
+      return newSession.promise;
+    }
+    get startTime() {
+      recording.resolve();
+      return identity.promise;
+    }
+  }
+  const hub = new Hub({ log });
+  const cwd = testHome;
+  const permission = 'workspace-write';
+  const shared = new SessionHost({ cwd, permission, log, hub, AcpProcessClass: CreatingAcp });
+  hub.hosts.set(cwd + '\u0000' + permission, shared);
+  const previous = new Conversation({ id: 'previous', cwd, permission, lastUsedAt: 1 }, hub);
+  previous.proc = shared;
+  shared.attach(previous);
+  hub.conversations.set(previous.id, previous);
+  const create = hub.create({ cwd, permission });
+  await creating.promise;
+  await hub.reapOnce({ maxRssMb: 1, refreshRss: async () => new Map([[shared.pid, 100]]) });
+  check('Reaper preserves sessions on a host reserved for creation', () => assert.ok(shared.has(previous.id)));
+  await previous.close();
+  await shared.stop();
+  check('Pending session/new keeps an otherwise empty host alive', () => {
+    assert.equal(shared.pendingCreates, 1);
+    assert.equal(shared.alive, true);
+  });
+  await hub.shutdown();
+  newSession.resolve({ sessionId: 'late-create' });
+  await recording.promise;
+  check('New session is attached while its marker is being written', () => assert.ok(shared.has('late-create')));
+  identity.resolve(null);
+  await assert.rejects(create, /shutting down/);
+  check('Shutdown during creation rolls back the late session, marker and host', () => {
+    assert.equal(shared.pendingCreates, 0);
+    assert.equal(shared.alive, false);
+    assert.equal(hub.hosts.size, 0);
+    assert.equal(hub.conversations.has('late-create'), false);
+    assert.equal(readMarker('late-create'), null);
+  });
+}
+
 console.log('\n[1] 通知与审批按 sessionId 路由');
+{
+  const resume = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  class ResumingAcp extends FakeAcp {
+    request(method, params) {
+      if (method !== 'session/resume') return super.request(method, params);
+      entered.resolve();
+      return resume.promise;
+    }
+    async stop() {
+      resume.reject(new Error('resume interrupted by close'));
+      return super.stop();
+    }
+  }
+  const hub = new Hub({ log });
+  const cwd = testHome;
+  const permission = 'workspace-write';
+  const shared = new SessionHost({ cwd, permission, log, hub, AcpProcessClass: ResumingAcp });
+  hub.hosts.set(cwd + '\u0000' + permission, shared);
+  const c = new Conversation({ id: 'interrupted-resume', cwd, permission }, hub);
+  hub.conversations.set(c.id, c);
+  const pending = c.ensureAlive().catch((e) => e);
+  await entered.promise;
+  const takeover = c.takeover();
+  const closed = await c.close({ forget: true });
+  const failure = await pending;
+  check('Forget interrupts a pending resume and takeover waits for its actual outcome', () => {
+    assert.ok(closed.forgotten && closed.closed);
+    assert.match(failure.message, /interrupted by close/);
+    assert.equal(c.proc, null);
+    assert.equal(c.ensuring, null);
+  });
+  const report = await takeover;
+  check('An incomplete resume cannot report successful takeover', () => assert.equal(report.ok, false));
+}
 
 proc.opts.onNotification({ sessionId: 'session-a', update: { kind: 'text' } });
 check('session-a 收到自己的通知', () => assert.equal(a.updates.length, 1));
@@ -345,7 +431,14 @@ console.log('\n[11] 看门狗只隔离失去响应的共享宿主');
   pool.hosts.set('broken', broken);
   pool.hosts.set('healthy', healthy);
   await Promise.all([broken.initialize(), healthy.initialize()]);
+  brokenA.proc = brokenB.proc = broken;
+  writeMarker(brokenA.id, { childPid: broken.pid, cwd: broken.cwd });
+  writeMarker(brokenB.id, { childPid: process.pid, cwd: broken.cwd });
   await broken.abort();
+  check('Confirmed host abort removes only registrations for the exited child', () => {
+    assert.equal(readMarker(brokenA.id), null);
+    assert.equal(readMarker(brokenB.id)?.child_pid, process.pid);
+  });
   check('隔离宿主退出池并通知其所有会话', () => {
     assert.equal(pool.hosts.has('broken'), false);
     assert.match(brokenA.exits[0], /watchdog/);

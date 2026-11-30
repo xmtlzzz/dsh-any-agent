@@ -203,7 +203,9 @@ try {
   check('未知 run_id 给出明确错误', true);
 
   console.log('\n[6] review=off：不自动生成，但仍可显式审核');
-  const offRun = completedRun('关闭审核的任务', { review: 'off' });
+  const offRun = completedRun('p'.repeat(184) + ' ghp_' + 's'.repeat(30), { review: 'off' });
+  check('Prompt credentials spanning the preview limit are redacted before truncation',
+    offRun.prompt_preview === 'p'.repeat(184) + ' [REDACTED]');
   check('off run 的结果不带审核单', !offRun.result.review);
   check('off run 的 pendingReviewTicket 为 null', conv.pendingReviewTicket(offRun.run_id) === null);
   const offReviewed = await handlers.dsh_review({
@@ -223,6 +225,12 @@ try {
   );
   hub2.conversations.set(conv.id, conv2);
   const handlers2 = createHandlers(hub2);
+  const revised = conv2.submitReview(offRun.run_id, { verdict: 'partial', notes: 'needs follow-up' });
+  const stored = JSON.parse(readFileSync(revised.sentinel_file, 'utf8')).result.review;
+  check('Manual review of an off run retains its ticket and evidence across restart and revision',
+    stored.review_id === offReviewed.structured.review_id && stored.conversation_id === conv.id &&
+    stored.run_id === offRun.run_id && stored.mode === 'off' && stored.verdict === 'partial' &&
+    stored.prompt_preview === offRun.prompt_preview && stored.checklist.length && stored.evidence.changed_files === 2);
   check('新实例内存里没有 run 记录', conv2.runs.length === 0);
   const restartReviewed = await handlers2.dsh_review({
     conversation_id: conv.id,

@@ -319,13 +319,13 @@ export const TOOL_TEXT_EN = {
 };
 
 /** English server instructions. Kept short for the same reason as the Chinese ones: clients truncate. */
-export const INSTRUCTIONS_EN = `This server drives DeepSeek Harness (DSH) as a coding agent you can keep working with. DSH has its own file, shell, search, skill and subagent tools; you give it a **goal** and it decides how.
+export const INSTRUCTIONS_EN = `Drive DeepSeek Harness (DSH) as a long-lived coding agent.
 
 [Iron rules]
-- Give goals, not commands. DSH's internal tool names (read, pwsh, ...) are not tools of this server; this server only has dsh_*.
-- Do not dsh_send to a busy conversation. To run after the current turn use dsh_send(queue=true) (returns at once); to stop and redirect use dsh_interject (blocks until the new turn ends); to just stop use dsh_interrupt.
-- Before treating a result as done, verify it with your own tools (read files, git diff, run tests), then submit pass/partial/fail with dsh_review (fail and partial need a reason).
-- **Do not open a conversation this server drives in the DSH GUI**: opening it gives the GUI the write lock and switching away does not release it. Observe with \`dsh-any-agent watch\` / \`dashboard\`; to hand off to the GUI, dsh_release first.
+- Give DSH a goal. It chooses its own tools. Call this server through dsh_*.
+- For a busy conversation, dsh_send(queue=true) queues immediately, dsh_interject stops and redirects, and dsh_interrupt stops the turn.
+- Verify the result with your own tools (files, git diff, tests), then dsh_review with pass/partial/fail. Give a reason for partial or fail.
+- While this server holds the write lock, the DSH GUI opens read-only. Opening an unlocked session (e.g. after idle reaping) gives the GUI the write lock until the GUI restarts. Use \`dsh-any-agent watch\` / \`dashboard\` for progress and dsh_release before writing in the GUI.
 
 [Three ids] conversation_id = the long-lived conversation (the process is only a cache; after reaping or a crash the next dispatch resumes it); run_id = one dispatch; cursor = dsh_read's incremental position.
 
@@ -337,6 +337,6 @@ export const INSTRUCTIONS_EN = `This server drives DeepSeek Harness (DSH) as a c
 
 [Defaults] permission ${DEFAULT_PERMISSION}, machine approval ceiling ${defaultApprovalPolicy(DEFAULT_PERMISSION)}. Read-only forces auto-deny. Reasoning is hidden by default (returned only with reasoning='full'). Reasoning effort defaults to max (lower it with reasoning_effort).
 
-[Privacy] This server's logs, sentinels and registry never contain reasoning text, but DSH's own ~/.dsh/sessions does store it. Sentinels contain the answer and tool inputs (common secrets redacted) and are kept for 7 days.
+[Privacy] Logs and registry omit reasoning. Completion sentinels omit it by default. DSH_MCP_SENTINEL_INCLUDE_REASONING=1 includes available reasoning with credentials still redacted. Sentinels contain the answer and tool inputs and are kept for 7 days. DSH's ~/.dsh/sessions stores full reasoning.
 
 Tool results and error messages follow the same language as this text; the field names in structured output are always English.`;

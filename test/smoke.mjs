@@ -64,6 +64,8 @@ try {
     `${instr.length} 字`,
   );
   check('铁律在前 600 字内（截断时也能保住）', /铁律/.test(instr.slice(0, 600)) && /dsh_review/.test(instr.slice(0, 600)), instr.slice(0, 120));
+  check('GUI 锁交接在前 600 字内，隐私说明包含哨兵的显式开关',
+    /只读[\s\S]*重启 GUI[\s\S]*dsh_release/.test(instr.slice(0, 600)) && instr.includes('DSH_MCP_SENTINEL_INCLUDE_REASONING=1'));
 
   console.log('\n[2] tools/list');
   const tools = await client.listTools();
@@ -98,7 +100,8 @@ try {
       const enTools = await en.listTools();
       const cjk = /[㐀-鿿]/;
       check(`英文说明不超过 ${INSTRUCTIONS_EN_MAX_CHARS} 字`, enInstr.length > 0 && enInstr.length <= INSTRUCTIONS_EN_MAX_CHARS, `${enInstr.length} 字`);
-      check('英文说明里铁律在前 800 字内', /Iron rules/.test(enInstr.slice(0, 800)) && /dsh_review/.test(enInstr.slice(0, 1100)));
+      check('英文说明里铁律在前 800 字内', /Iron rules[\s\S]*dsh_review[\s\S]*opens read-only[\s\S]*GUI restarts[\s\S]*dsh_release/.test(enInstr.slice(0, 800)));
+      check('英文说明列出思考正文的哨兵开关', enInstr.includes('DSH_MCP_SENTINEL_INCLUDE_REASONING=1'));
       check('英文说明里没有中文', !cjk.test(enInstr));
       const leftover = [];
       for (const t of enTools) {

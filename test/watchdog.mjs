@@ -24,7 +24,8 @@ process.env.DSH_MCP_WATCHDOG_GRACE_MS = '120';
 process.env.DSH_MCP_APPROVAL = 'auto-allow';
 process.env.DSH_MCP_TURN_MAX_MS = '0';
 
-const { Conversation } = await import('../src/hub.mjs');
+const { Conversation, Hub } = await import('../src/hub.mjs');
+const { writeMarker, readMarker } = await import('../src/locks.mjs');
 const { watchdogVerdict, watchdogTickMs, TOOL_STALL_FACTOR } = await import('../src/watchdog.mjs');
 
 let passed = 0;
@@ -43,6 +44,27 @@ function check(name, fn) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 try {
+  for (const operation of ['close', 'forget', 'releaseAll', 'shutdown']) {
+    const owner = new Hub();
+    const conv = new Conversation({ id: 'quarantined-' + operation, cwd: root }, owner);
+    owner.conversations.set(conv.id, conv);
+    let exited = false;
+    let attempts = 0;
+    const proc = { alive: false, quarantined: true, abort: async () => { attempts++; return exited; } };
+    conv.proc = proc;
+    writeMarker(conv.id, { childPid: process.pid, cwd: root });
+    const release = () => operation === 'shutdown' ? owner.shutdown()
+      : operation === 'releaseAll' ? owner.releaseAll({ force: true }) : conv.close({ forget: operation === 'forget' });
+    const failed = await release();
+    check(operation + ' preserves the quarantined process and its marker until exit', () =>
+      attempts === 1 && conv.proc === proc && readMarker(conv.id)?.child_pid === process.pid &&
+      (operation === 'shutdown' || operation === 'releaseAll' ? failed.failed.includes(conv.id) :
+        failed.closed === false && failed.forgotten === false));
+    exited = true;
+    await release();
+    check(operation + ' clears ownership after confirmed exit', () =>
+      attempts === 2 && conv.proc === null && readMarker(conv.id) === null);
+  }
   console.log('\n[1] 判定规则（纯函数）');
   const base = { afterMs: 15 * 60_000, stallMs: 10 * 60_000, maxMs: 2 * 3600_000, toolRunning: false, waitingOnCaller: false };
   const min = 60_000;

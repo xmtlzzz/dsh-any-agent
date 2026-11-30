@@ -24,6 +24,7 @@ delete process.env.DSH_MCP_ALLOW_FULL_ACCESS;
 delete process.env.DSH_MCP_APPROVAL;
 
 const { Hub, Conversation } = await import('../src/hub.mjs');
+const { writeTombstone } = await import('../src/hub-store.mjs');
 
 let passed = 0;
 let failed = 0;
@@ -60,6 +61,15 @@ try {
   console.log('\n[1] 外部会话没有任何权限记录 → fail-closed');
   seedSession('session-no-record', join(root, 'ws'));
   const hub = new Hub({ log: { info() {}, debug() {} } });
+  for (const id of ['adopt-registered', 'adopt-forgotten']) seedSession(id, root);
+  const registering = hub.get('adopt-registered');
+  const existing = new Conversation({ id: 'adopt-registered', cwd: root }, hub);
+  hub.conversations.set(existing.id, existing);
+  check('Disk adoption preserves an instance registered during the header read', await registering === existing);
+  const forgetting = hub.get('adopt-forgotten').catch(() => null);
+  writeTombstone('adopt-forgotten');
+  check('Disk adoption respects a tombstone written during the header read',
+    await forgetting === null && !hub.conversations.has('adopt-forgotten'));
   const c1 = await hub.get('session-no-record');
   check('★ 权限档回落 read-only', c1.permission === 'read-only', c1.permission);
   check('审批策略随之 auto-deny', c1.onApproval === 'auto-deny', c1.onApproval);

@@ -138,8 +138,8 @@ export function createDispatchHandlers(hub) {
                 `已打断上一轮，改口说了这句（上一轮耗时 ${waitedSec}s 处被打断）。`,
                 `Stopped the previous turn and said this instead (it took ${waitedSec}s to stop).`,
               );
-      if (r.still_running && conv.onApproval === 'ask') {
-        const receipt = backgroundReceipt(hub, conv, r);
+      if (r.still_running) {
+        const receipt = backgroundReceipt(hub, conv, { ...r, waited_ms: r.turn_waited_ms ?? r.waited_ms });
         return { structured: { ...r, ...receipt.structured }, text: head + '\n\n' + receipt.text };
       }
       const sentinel = r?.run_id ? hub.runSentinelPath(conv.id, r.run_id) : null;

@@ -253,8 +253,8 @@ export function backgroundReceipt(hub, conv, res) {
     text:
       `${waited}${L('（', ' (')}run_id=${res.run_id}${L('）', ')')}${hint}\n\n` +
       L(
-        `回合完成时（成功/失败/被取消）会原子写出这个文件（含最终结果，但**不含思考内容**）：\n`,
-        `On completion (success, failure or cancel) this file is written atomically (it holds the final result but **no reasoning**):\n`,
+        `回合完成时（成功/失败/被取消）会原子写出这个文件（含最终结果，默认省略思考正文）：\n`,
+        `On completion (success, failure or cancel) this file is written atomically with the final result. Reasoning is omitted by default.\n`,
       ) +
       `  ${sentinel}\n` +
       L(

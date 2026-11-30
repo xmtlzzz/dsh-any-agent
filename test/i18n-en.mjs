@@ -137,6 +137,8 @@ try {
   check('Hub.create 非法 permission 报错为英文', isEnText(await catchAsyncMsg(() => hub.create({ cwd: ROOT, permission: 'bad' }))));
   check('Hub.create read-only+ask 报错为英文', isEnText(await catchAsyncMsg(() => hub.create({ cwd: ROOT, permission: 'read-only', onApproval: 'ask' }))));
   check('Hub.create model 缺 provider 报错为英文', isEnText(await catchAsyncMsg(() => hub.create({ cwd: ROOT, model: 'm1' }))));
+  check('Provider without a model is rejected before initialization',
+    /provider and model together/.test(await catchAsyncMsg(() => hub.create({ cwd: ROOT, provider: 'p1' }))));
   const homeMsg = homeWorkspaceProblem(homedir(), 'workspace-write');
   check('homeWorkspaceProblem 报错为英文', isEnText(homeMsg), String(homeMsg).slice(0, 120));
 
