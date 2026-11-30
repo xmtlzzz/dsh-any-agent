@@ -23,7 +23,7 @@ import { DSH_PROFILE_IDS, DSH_PROFILE_NAMES, DSH_PROFILE_BUNDLES } from './dsh-c
 import { writeFileAtomic, writeJsonAtomic } from './fs-atomic.mjs';
 import { SECRET_KEY, LOOKS_LIKE_SECRET } from './redact.mjs';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { L } from './lang.mjs';
 
@@ -44,23 +44,30 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** 递归剥掉凭据字段；baseURL 里的 userinfo 也一并清掉。 */
 function scrubSecrets(value, key = '') {
-  if (SECRET_KEY.test(key)) return undefined;
+  if (key === 'apiKeyEnv') {
+    return typeof value === 'string' && ENV_NAME.test(value) && !LOOKS_LIKE_SECRET.test(value) ? value : undefined;
+  }
+  if (SECRET_KEY.test(key) || /(?:secret|token|key|headers?)$/i.test(key)) return undefined;
   if (typeof value === 'string') {
-    if (key === 'baseURL') {
+    if (LOOKS_LIKE_SECRET.test(value)) return undefined;
+    if (/^base[_-]?url$/i.test(key)) {
       try {
-        const u = new URL(value);
-        if (u.username || u.password) {
-          u.username = '';
-          u.password = '';
-          return u.toString();
+        const url = new URL(value);
+        const params = [...url.searchParams.keys()].filter((name) =>
+          SECRET_KEY.test(name) || /(?:secret|token|key|password)$/i.test(name));
+        if (url.username || url.password || params.length) {
+          url.username = '';
+          url.password = '';
+          for (const name of params) url.searchParams.delete(name);
+          return url.toString();
         }
       } catch {
-        /* 不是合法 URL：原样保留，让 DSH 自己报错 */
+        return undefined;
       }
     }
     return value;
   }
-  if (Array.isArray(value)) return value.map((item) => scrubSecrets(item));
+  if (Array.isArray(value)) return value.map((item) => scrubSecrets(item)).filter((item) => item !== undefined);
   if (value && typeof value === 'object') {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
@@ -104,12 +111,6 @@ function sanitizeProviders(raw) {
     // 都不会被抄进受管 profile（以前只处理顶层，模型级 headers 会漏过去）。
     const clean = scrubSecrets(profile);
     if (!clean || typeof clean !== 'object') continue;
-    if (typeof clean.apiKeyEnv === 'string') {
-      if (LOOKS_LIKE_SECRET.test(clean.apiKeyEnv) || !ENV_NAME.test(clean.apiKeyEnv)) {
-        // 疑似把字面密钥写进了 apiKeyEnv：丢掉引用，而不是把密钥抄进新文件
-        delete clean.apiKeyEnv;
-      }
-    }
     out[route] = clean;
   }
   return Object.keys(out).length > 0 ? out : null;
@@ -119,10 +120,10 @@ function sanitizeAgentDefaultModel(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const provider = typeof raw.provider === 'string' ? raw.provider : undefined;
   const model = typeof raw.model === 'string' ? raw.model : undefined;
-  if (!provider || !model) return null;
+  if (!provider || !model || LOOKS_LIKE_SECRET.test(provider) || LOOKS_LIKE_SECRET.test(model)) return null;
   const out = { provider, model };
   if (raw.reasoningEffort !== undefined) out.reasoningEffort = raw.reasoningEffort;
-  return out;
+  return scrubSecrets(out);
 }
 
 /**
@@ -132,7 +133,11 @@ function sanitizeAgentDefaultModel(raw) {
 function extractRouting(entries) {
   if (!Array.isArray(entries)) return null;
   const byId = new Map();
-  for (const e of entries) if (e && typeof e === 'object' && e.id) byId.set(e.id, e);
+  for (const entry of entries) {
+    if (!entry?.id) continue;
+    if (entry.disabled === true) byId.delete(entry.id);
+    else byId.set(entry.id, entry);
+  }
 
   const providers = sanitizeProviders(byId.get(DSH_PROFILE_IDS.providers)?.config?.providers);
   const agentDefaultModel = sanitizeAgentDefaultModel(byId.get(DSH_PROFILE_IDS.defaultModel)?.config);
@@ -148,10 +153,8 @@ function sanitizeDeepseek(config) {
   const out = {};
   for (const key of ['apiKeyEnv', 'baseURL', 'reasoningEffort']) {
     // ★ baseURL 与 providers 走同一套清洗：URL 里的 user:pass@ 不能抄进受管 profile（审计 B06）。
-    if (config[key] !== undefined) out[key] = scrubSecrets(config[key], key);
-  }
-  if (typeof out.apiKeyEnv === 'string' && (!ENV_NAME.test(out.apiKeyEnv) || LOOKS_LIKE_SECRET.test(out.apiKeyEnv))) {
-    delete out.apiKeyEnv;
+    const clean = scrubSecrets(config[key], key);
+    if (clean !== undefined) out[key] = clean;
   }
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -196,32 +199,27 @@ function firstRoute(providers) {
 /** 生成 profile 目录里除 cordis.patch.yml 之外的文件（与 dsh 的 initProfile 一致）。 */
 function ensureProfileScaffold(dir, profile) {
   mkdirSync(dir, { recursive: true });
-  const manifestPath = join(dir, 'package.json');
-  if (!existsSync(manifestPath)) {
-    const manifest = {
-      name: 'dsh-profile-' + profile,
-      private: true,
-      dependencies: {},
-      dsh: { profile: { bundles: [...DSH_PROFILE_BUNDLES] } },
-    };
-    writeFileSync(manifestPath, JSON.stringify(manifest, undefined, 2) + '\n');
-  }
-  const rootPath = join(dir, 'cordis.yml');
-  if (!existsSync(rootPath)) {
-    writeFileSync(
-      rootPath,
-      '# dsh profile root — an empty entry list. The tree is composed as patches:\n' +
-        "# each bundle in package.json's dsh.profile.bundles, then cordis.patch.yml, then any\n" +
-        '# --patch overlays. Edit cordis.patch.yml, not this file.\n[]\n',
-    );
-  }
-  const workspacePath = join(dir, 'pnpm-workspace.yaml');
-  if (!existsSync(workspacePath)) {
-    writeFileSync(
-      workspacePath,
-      'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n',
-    );
-  }
+  const create = (name, content) => {
+    const file = join(dir, name);
+    if (existsSync(file)) return;
+    try {
+      writeFileAtomic(file, content, { exclusive: true });
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+  };
+  const manifest = {
+    name: 'dsh-profile-' + profile,
+    private: true,
+    dependencies: {},
+    dsh: { profile: { bundles: [...DSH_PROFILE_BUNDLES] } },
+  };
+  create('package.json', JSON.stringify(manifest, undefined, 2) + '\n');
+  create('cordis.yml',
+    '# dsh profile root — an empty entry list. The tree is composed as patches:\n' +
+    "# each bundle in package.json's dsh.profile.bundles, then cordis.patch.yml, then any\n" +
+    '# --patch overlays. Edit cordis.patch.yml, not this file.\n[]\n');
+  create('pnpm-workspace.yaml', 'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n');
 }
 
 /** 组装要写入的 patch 条目。 */
@@ -342,7 +340,6 @@ export function ensureProfile({ log, teamProfile = resolveTeamProfile() } = {}) 
   }
 
   const patchPath = join(dir, 'cordis.patch.yml');
-  const existed = existsSync(patchPath);
 
   /**
    * 归属判断：**只看文件里有没有 MANAGED_MARKER**。
@@ -357,7 +354,13 @@ export function ensureProfile({ log, teamProfile = resolveTeamProfile() } = {}) 
    *     代价是 DSH 在 MCP 会话里持久化的模型选择，会在下次启动时复位成来源 profile 的选择。
    *   - 无标记（用户手写 / 删掉标记） → 完全不动它。
    */
-  const currentText = existed ? readFileSync(patchPath, 'utf8') : null;
+  let currentText = null;
+  try {
+    currentText = readFileSync(patchPath, 'utf8');
+  } catch (e) {
+    if (e.code !== 'ENOENT') return { ok: false, error: e.message };
+  }
+  const existed = currentText !== null;
   if (currentText !== null && !currentText.includes(MANAGED_MARKER)) {
     debug('[bootstrap] profile 由用户维护（无管理标记），跳过自动同步');
     return { ok: true, skipped: L('profile 由用户维护（无管理标记），保持原样', 'profile is user-managed (no managed marker), kept as is') };
@@ -446,23 +449,24 @@ export function inspectProfile(profile) {
   const state = readManagedState(dir);
   let routes = [];
   let agentDefaultModel = null;
-  if (existsSync(patchPath)) {
-    try {
-      const routing = extractRouting(yamlLoad(readFileSync(patchPath, 'utf8')));
-      routes = Object.keys(routing?.providers || {});
-      agentDefaultModel = routing?.agentDefaultModel || null;
-    } catch {
-      /* 读不出来就当空 */
-    }
+  let text = null;
+  try {
+    text = readFileSync(patchPath, 'utf8');
+    const routing = extractRouting(yamlLoad(text));
+    routes = Object.keys(routing?.providers || {});
+    agentDefaultModel = routing?.agentDefaultModel || null;
+  } catch {
+    /* 文件不存在、不可读或解析失败 */
   }
+  const managed = Boolean(text?.includes(MANAGED_MARKER));
   return {
     home: DSH_HOME,
     profile,
     dir,
     exists: existsSync(patchPath),
-    managed: Boolean(state),
+    managed,
     // 只表示"当前文件内容与本模块上次生成的不同"，DSH 自己写入也会造成它
-    drifted: Boolean(state && state.hash && existsSync(patchPath) && sha256(readFileSync(patchPath, 'utf8')) !== state.hash),
+    drifted: Boolean(managed && state?.hash && sha256(text) !== state.hash),
     source: state ? state.source : null,
     routes,
     agent_default_model: agentDefaultModel,

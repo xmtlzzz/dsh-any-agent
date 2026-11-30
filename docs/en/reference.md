@@ -2,6 +2,8 @@
 
 # ⚙️ Environment variables
 
+Blank or whitespace-only DSH home, profile, state, runs, reviews, live, settings and forgotten-directory overrides use their defaults. Leading and trailing whitespace is trimmed.
+
 | Variable | Default | Purpose |
 |---|---|---|
 | `DSH_BIN` | auto-detected (desktop app → npm global → npx cache) | Explicit path to `@deepseek-ai/dsh/lib/bin.js` (may point inside the desktop app's `app.asar`) |
@@ -50,7 +52,7 @@
 | `DSH_MCP_REGISTER_WORKSPACE` | `project` | `project` / `all` / `0` |
 | `DSH_MCP_GIT_STATUS` | on | `0` disables the per-turn `git status` summary. Snapshots run outside the DSH sandbox, resolve Git from absolute PATH entries, and disable fsmonitor and repository-configured filters |
 | `DSH_MCP_BACKUP_KEEP` | `20` | How many `.bak-dsh-*` copies to keep per client config (rotation is best-effort) |
-| `DSH_MCP_REQUEST_TIMEOUT_MS` | `60000` | Per-request timeout on the ACP channel (initialize, session/new, …) |
+| `DSH_MCP_REQUEST_TIMEOUT_MS` | `60000` | Per-request timeout on the ACP channel (initialize, session/new, …). Values of 0 or less use 60000 ms. |
 | `DSH_MCP_REAP_INTERVAL_MS` | `30000` | How often the idle reaper checks for conversations to reclaim. Values below the safe floor fall back to the default |
 | `DSH_MCP_LOG` | `silent` | `silent` / `info` / `debug` |
 | `DSH_MCP_LOG_STDERR` | unset | `1` forwards DSH's raw stderr |

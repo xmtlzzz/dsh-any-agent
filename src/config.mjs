@@ -107,6 +107,8 @@ export function dshVersionStatus(version) {
   };
 }
 
+const strEnv = (name) => process.env[name]?.trim() || undefined;
+
 /**
  * DSH 主目录。**默认就是本机用户自己的 ~/.dsh** —— 本服务不拥有独立的 home，
  * 因此凭据（.credentials.yaml）、会话历史、工作区登记与 GUI 完全共用一份。
@@ -114,7 +116,7 @@ export function dshVersionStatus(version) {
  * 环境变量仍然保留，但只作高级用途（隔离测试、多账号）：
  * 一旦指向别的目录，就要自己准备那个目录下的凭据与 profile。
  */
-export const DSH_HOME = process.env.DSH_HOME ?? join(homedir(), '.dsh');
+export const DSH_HOME = strEnv('DSH_HOME') ?? join(homedir(), '.dsh');
 
 /**
  * 团队开关（0.5.0 起默认关闭，按需开启）。
@@ -124,7 +126,7 @@ export const DSH_HOME = process.env.DSH_HOME ?? join(homedir(), '.dsh');
  * 不必手改客户端配置。
  */
 export const TEAM_SETTINGS_FILE =
-  process.env.DSH_MCP_SETTINGS ?? join(DSH_HOME, '.dsh-any-agent', 'settings.json');
+  strEnv('DSH_MCP_SETTINGS') ?? join(DSH_HOME, '.dsh-any-agent', 'settings.json');
 
 function readTeamSetting() {
   try {
@@ -170,7 +172,7 @@ export const BOOTSTRAP_ENABLED = (() => {
 
 export const MANAGED_PROFILE_MARKER = 'dsh-mcp:managed';
 
-const profileOverride = process.env.DSH_MCP_PROFILE;
+const profileOverride = strEnv('DSH_MCP_PROFILE');
 
 function compatibleTeamBackend(teamProfile, requestedTeamBackend) {
   let text;
@@ -234,11 +236,11 @@ export const ROUTE_SOURCE_PROFILE = (() => {
  */
 const DEFAULT_STATE_DIR = join(DSH_HOME, '.dsh-any-agent');
 export const STATE_FILE =
-  process.env.DSH_MCP_STATE ?? join(DEFAULT_STATE_DIR, 'conversations.json');
+  strEnv('DSH_MCP_STATE') ?? join(DEFAULT_STATE_DIR, 'conversations.json');
 /** 旧默认位置；仅用于一次性迁移。 */
 export const LEGACY_STATE_FILE = join(PKG_ROOT, '.state', 'conversations.json');
 /** 是否仍在使用默认状态路径（显式设置 DSH_MCP_STATE 时不做自动迁移）。 */
-export const USING_DEFAULT_STATE = !process.env.DSH_MCP_STATE;
+export const USING_DEFAULT_STATE = !strEnv('DSH_MCP_STATE');
 
 /** 创建并清理本次检查专用的探测文件，保留原始文件系统错误供体检展示。 */
 export function probeWritableDir(dir, { hardlink = false } = {}) {
@@ -292,7 +294,7 @@ export function assertWritableDir(dir, label = L('目录', 'Directory'), options
  * 路径实际为 <RUNS_DIR>/<conversation_id>/<run_id>.json —— 按会话分目录，
  * 杜绝不同会话在同一毫秒生成同名 run_id 时相撞（run_id 的序号是每会话独立计数的）。
  */
-export const RUNS_DIR = process.env.DSH_MCP_RUNS_DIR ?? join(dirname(STATE_FILE), 'runs');
+export const RUNS_DIR = strEnv('DSH_MCP_RUNS_DIR') ?? join(dirname(STATE_FILE), 'runs');
 
 /**
  * 调用方审核记录的落盘目录（默认与状态文件同目录下的 reviews/）。
@@ -302,7 +304,7 @@ export const RUNS_DIR = process.env.DSH_MCP_RUNS_DIR ?? join(dirname(STATE_FILE)
  * 审核记录与哨兵分开存放：哨兵是"回合完成"的闩锁，审核是"调用方已验收"的独立事实，
  * 后者可能在服务重启、run 记录被挤出内存之后才发生。
  */
-export const REVIEWS_DIR = process.env.DSH_MCP_REVIEWS_DIR ?? join(dirname(STATE_FILE), 'reviews');
+export const REVIEWS_DIR = strEnv('DSH_MCP_REVIEWS_DIR') ?? join(dirname(STATE_FILE), 'reviews');
 
 /**
  * live 事件流目录（默认与状态文件同目录下的 live/）。
@@ -311,7 +313,7 @@ export const REVIEWS_DIR = process.env.DSH_MCP_REVIEWS_DIR ?? join(dirname(STATE
  * 给用户用 `dsh-any-agent watch` / `dashboard` 旁路查看（不经过调用方 agent）。
  * 详见 docs/zh/live-view-design.md。**思考内容在事件格式里没有位置，任何级别都不落盘。**
  */
-export const LIVE_DIR = process.env.DSH_MCP_LIVE_DIR ?? join(dirname(STATE_FILE), 'live');
+export const LIVE_DIR = strEnv('DSH_MCP_LIVE_DIR') ?? join(dirname(STATE_FILE), 'live');
 
 /**
  * live 事件流级别：
@@ -430,7 +432,7 @@ export const DAEMON_MODE = ['1', 'true', 'on', 'yes'].includes(String(process.en
 export const DAEMON_IDLE_MS = positiveOrOff(numEnv('DSH_MCP_DAEMON_IDLE_MS', 10 * 60 * 1000));
 
 /** 普通 ACP 请求的超时（毫秒）。 */
-export const REQUEST_TIMEOUT_MS = numEnv('DSH_MCP_REQUEST_TIMEOUT_MS', 60_000);
+export const REQUEST_TIMEOUT_MS = positiveOrOff(numEnv('DSH_MCP_REQUEST_TIMEOUT_MS', 60_000)) || 60_000;
 
 /**
  * 会话空闲多久后回收其 DSH 进程（毫秒）。

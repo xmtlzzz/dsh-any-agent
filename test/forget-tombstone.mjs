@@ -16,6 +16,7 @@ const root = mkdtempSync(join(tmpdir(), 'dsh-forget-test-'));
 process.env.DSH_MCP_STATE = join(root, 'state.json');
 // 墓碑存放在 DSH_HOME 下；测试必须隔离，绝不能写进真实 ~/.dsh。
 process.env.DSH_HOME = join(root, 'dsh-home');
+process.env.DSH_MCP_FORGOTTEN_DIR = '  ';
 const { Hub, Conversation } = await import('../src/hub.mjs');
 
 const hub = new Hub({ log: { info() {}, debug() {} } });

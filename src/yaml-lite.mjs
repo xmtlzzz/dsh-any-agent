@@ -134,7 +134,8 @@ function parseFlow(text) {
         ws();
         if (text[i] === ',') {
           i++;
-          continue;
+          ws();
+          if (text[i] !== ']') continue;
         }
         if (text[i] === ']') {
           i++;
@@ -160,7 +161,8 @@ function parseFlow(text) {
         ws();
         if (text[i] === ',') {
           i++;
-          continue;
+          ws();
+          if (text[i] !== '}') continue;
         }
         if (text[i] === '}') {
           i++;
@@ -246,15 +248,17 @@ function parseSequence(tokens, index, indent) {
       }
       continue;
     }
-    const kv = splitKey(rest);
+    const kv = /^[\[{]/.test(rest) ? null : splitKey(rest);
     if (!kv) {
       arr.push(parseScalar(rest));
       i++;
       continue;
     }
     const obj = {};
+    const keyIndent = indent + (t.text.match(/^-\s*/)?.[0]?.length ?? 2);
     if (kv.value === '') {
-      if (i + 1 < tokens.length && tokens[i + 1].indent > indent) {
+      const next = tokens[i + 1];
+      if (next && (next.indent > keyIndent || (next.indent === keyIndent && isSeq(next.text)))) {
         const r = parseBlock(tokens, i + 1, tokens[i + 1].indent);
         obj[kv.key] = r.value;
         i = r.next;
@@ -266,7 +270,6 @@ function parseSequence(tokens, index, indent) {
       const folded = kv.value === '>';
       const parts = [];
       i++;
-      const keyIndent = indent + (t.text.match(/^-\s*/)?.[0]?.length ?? 2);
       const blockIndent = tokens[i]?.indent;
       while (i < tokens.length && tokens[i].indent > indent && tokens[i].indent >= blockIndent) {
         if (tokens[i].indent <= keyIndent && splitKey(tokens[i].text)) break;
@@ -279,7 +282,7 @@ function parseSequence(tokens, index, indent) {
       i++;
     }
     // `- key: value` 后面的同项字段（缩进大于序列缩进）属于同一个对象。
-    if (i < tokens.length && tokens[i].indent > indent && !isSeq(tokens[i].text)) {
+    if (i < tokens.length && tokens[i].indent === keyIndent && !isSeq(tokens[i].text)) {
       const r = parseMapping(tokens, i, tokens[i].indent);
       Object.assign(obj, r.value);
       i = r.next;
@@ -297,7 +300,8 @@ function parseMapping(tokens, index, indent) {
     const kv = splitKey(t.text);
     if (!kv) throw new Error(L(`第 ${t.line} 行不是 key: value：${t.text}`, `Line ${t.line} is not key: value: ${t.text}`));
     if (kv.value === '') {
-      if (i + 1 < tokens.length && tokens[i + 1].indent > indent) {
+      const next = tokens[i + 1];
+      if (next && (next.indent > indent || (next.indent === indent && isSeq(next.text)))) {
         const r = parseBlock(tokens, i + 1, tokens[i + 1].indent);
         obj[kv.key] = r.value;
         i = r.next;
@@ -309,11 +313,12 @@ function parseMapping(tokens, index, indent) {
       const folded = kv.value === '>';
       const parts = [];
       i++;
-      while (i < tokens.length && tokens[i].indent > indent) {
-        parts.push(tokens[i].text);
+      const blockIndent = tokens[i]?.indent;
+      while (i < tokens.length && tokens[i].indent > indent && tokens[i].indent >= blockIndent) {
+        parts.push(' '.repeat(tokens[i].indent - blockIndent) + tokens[i].text);
         i++;
       }
-      obj[kv.key] = parts.join(folded ? ' ' : '\n') + '\n';
+      obj[kv.key] = parts.length ? parts.join(folded ? ' ' : '\n') + '\n' : '';
     } else {
       obj[kv.key] = parseScalar(kv.value);
       i++;
@@ -379,6 +384,7 @@ function dumpScalar(v) {
     s &&
     !/^\s|\s$/.test(s) &&
     !RESERVED.has(s) &&
+    !/:(?:\s|$)|^(?:-|---|\.\.\.)$/.test(s) &&
     !/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(s) &&
     /^[A-Za-z0-9_./:@+-]+$/.test(s) &&
     !/^[@`%&*!|>'"#]/.test(s)

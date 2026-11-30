@@ -2,6 +2,8 @@
 
 # ⚙️ 环境变量
 
+DSH 主目录、profile、状态文件、哨兵目录、审核目录、live 目录、设置文件和墓碑目录的环境变量会去除首尾空白。空串或纯空白使用默认值。
+
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `DSH_BIN` | 自动探测（桌面版 → npm 全局 → npx 缓存） | 显式指定 `@deepseek-ai/dsh/lib/bin.js` 路径（可指进桌面版 `app.asar` 内部） |
@@ -50,7 +52,7 @@
 | `DSH_MCP_REGISTER_WORKSPACE` | `project` | `project` / `all` / `0` |
 | `DSH_MCP_GIT_STATUS` | 开 | `0` 关闭每回合的 `git status` 摘要。快照在 DSH 沙箱外运行，从 PATH 的绝对路径条目选择 Git，并关闭 fsmonitor 和仓库配置的过滤器 |
 | `DSH_MCP_BACKUP_KEEP` | `20` | 每个客户端配置最多保留多少份 `.bak-dsh-*`（尽力轮转） |
-| `DSH_MCP_REQUEST_TIMEOUT_MS` | `60000` | ACP 通道单请求超时（initialize、session/new 等） |
+| `DSH_MCP_REQUEST_TIMEOUT_MS` | `60000` | ACP 通道单请求超时（initialize、session/new 等）。值小于或等于 0 时使用 60000 毫秒。 |
 | `DSH_MCP_REAP_INTERVAL_MS` | `30000` | 空闲回收器多久检查一次。低于安全下限的值会回落到默认值 |
 | `DSH_MCP_LOG` | `silent` | `silent` / `info` / `debug` |
 | `DSH_MCP_LOG_STDERR` | 未设置 | `1` 才转发 DSH 原始 stderr |

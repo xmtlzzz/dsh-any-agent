@@ -88,6 +88,40 @@ const clients = [];
 const allClients = [];
 const track = (cl) => (clients.push(cl), allClients.push(cl), cl);
 try {
+  await check('Daemon listing skips arrays, primitives and null', () => {
+    const fixture = join(root, 'listing');
+    mkdirSync(fixture);
+    for (const [i, value] of [[], 1, 'text', false, null, {}].entries()) {
+      writeFileSync(join(fixture, 'daemon-' + i + '.json'), JSON.stringify(value));
+    }
+    const file = new URL('../src/daemon-info.mjs', import.meta.url).href;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e',
+      'import { listDaemons } from ' + JSON.stringify(file) + '; console.log(JSON.stringify(listDaemons().map(d => d.id)))'],
+    { encoding: 'utf8', env: { ...process.env, DSH_MCP_STATE: join(fixture, 'state.json') } });
+    return r.status === 0 && r.stdout.trim() === '["5"]';
+  });
+  for (const event of ['stdin close', 'stdin EOF', 'stdout EPIPE']) {
+    await check('Direct stdio server shuts down on ' + event, () => {
+      const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import { PassThrough } from 'node:stream';
+        import { once } from 'node:events';
+        import { runStdioServer } from ${JSON.stringify(new URL('../src/boot.mjs', import.meta.url).href)};
+        const input = new PassThrough();
+        Object.defineProperty(process, 'stdin', { value: input });
+        const event = process.argv[1];
+        if (event === 'stdin EOF') {
+          input.resume();
+          input.end();
+          await once(input, 'end');
+        }
+        setTimeout(() => process.exit(71), 5000);
+        await runStdioServer({ info: (msg) => process.stderr.write(msg + '\\n'), debug() {} });
+        if (event === 'stdin close') input.emit('close');
+        if (event === 'stdout EPIPE') process.stdout.emit('error', Object.assign(new Error('pipe'), { code: 'EPIPE' }));
+      `, event], { encoding: 'utf8', timeout: 15000, env: { ...process.env, DSH_BIN: '/fake/never/used.js', DSH_MCP_STATE: join(root, 'direct', 'state.json') } });
+      if (r.status !== 0 || !r.stderr.includes(event)) throw new Error(r.stderr || 'exit=' + r.status);
+    });
+  }
   console.log('\n[1] 经转发进程握手');
   const a = track(new McpClient({ env: baseEnv }).start());
   const init = await a.initialize();

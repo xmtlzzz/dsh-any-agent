@@ -9,7 +9,8 @@
 import { writeJsonAtomic } from './fs-atomic.mjs';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { DSH_HOME, STATE_FILE } from './config.mjs';
+import { FORGOTTEN_DIR } from './workspace/paths.mjs';
+import { STATE_FILE } from './config.mjs';
 import { findSessionHeaderStatus } from './workspace.mjs';
 
 /** 没有注入 logger 时的占位（Hub 构造器与 pruneStaleTombstones 的默认值共用）。 */
@@ -51,7 +52,6 @@ export function readConversationMetaFile(id) {
  */
 // 墓碑放在 DSH home 下而不是注册表旁边：不同实例即使注册表路径不同，
 // 也应该对同一个会话的 forget 达成一致（forget 是会话级终态，不是注册表级）。
-const FORGOTTEN_DIR = process.env.DSH_MCP_FORGOTTEN_DIR ?? join(DSH_HOME, '.dsh-any-agent-forgotten');
 export const forgottenPath = (id) => join(FORGOTTEN_DIR, `${id}.json`);
 
 /**

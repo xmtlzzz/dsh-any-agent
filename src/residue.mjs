@@ -198,11 +198,12 @@ export function purgeTestResidue({ ids = [], roots = [], stateFiles, dryRun = fa
  * @param {object} opts
  * @param {string|object} opts.state 状态目录规格
  * @param {boolean} [opts.dryRun] 仅预演不删除
+ * @param {Map<string,string>} [opts.headerCwds] Cwd evidence from sessions scanned before deletion.
  * @param {boolean} [opts.removeEmptyDirs] 清空后把 runs/reviews/locks/meta/live 这几个空目录也收掉
  */
-export function sweepStateDir({ state, dryRun = false, removeEmptyDirs = false }) {
+export function sweepStateDir({ state, dryRun = false, removeEmptyDirs = false, headerCwds = new Map() }) {
   const spec = resolveState(state);
-  const ids = new Set();
+  const ids = new Set(headerCwds.keys());
   const collect = (d, stripJson) => {
     try {
       for (const f of readdirSync(d)) ids.add(stripJson ? f.replace(/\.json$/, '') : f);
@@ -220,7 +221,7 @@ export function sweepStateDir({ state, dryRun = false, removeEmptyDirs = false }
   } catch {
     /* 注册表坏了：purgeProjectState 会再报一次，这里不重复 */
   }
-  const purged = purgeProjectState({ ids: [...ids], states: [spec], trusted: false, dryRun });
+  const purged = purgeProjectState({ ids: [...ids], states: [spec], headerCwds, trusted: false, dryRun });
   const dirsRemoved = [];
   if (removeEmptyDirs && !dryRun) {
     for (const d of [spec.runsDir, spec.reviewsDir, spec.locksDir, spec.metaDir, spec.liveDir]) {
@@ -264,11 +265,8 @@ export function sweepTestResidue({ dryRun = false, tmpRoot = tmpdir(), minOrphan
   const sessions = purgeTestSessions({ dryRun });
   const headerCwds = new Map(sessions.victims.map((v) => [v.id, v.cwd]));
   // 被扫荡会话的 per-run 数据 + 状态目录里其它有证据的测试条目（会话目录早没了的那种）。
-  const project = purgeProjectState({ ids: sessions.victims.map((v) => v.id), headerCwds, dryRun });
-  const stale = sweepStateDir({ state: defaultState(), dryRun });
-  for (const k of Object.keys(project.removed)) project.removed[k] += stale.removed[k];
-  project.refused.push(...stale.refused);
-  project.errors.push(...stale.errors);
+  const { removed, refused, errors } = sweepStateDir({ state: defaultState(), headerCwds, dryRun });
+  const project = { removed, refused, errors };
   const legacy = sweepLegacyTmpState({ dir: tmpRoot, dryRun });
   const orphans = purgeOrphanProjcache({ dryRun, minAgeMs: minOrphanAgeMs });
   const workspaces = pruneTestWorkspaces({ dryRun });

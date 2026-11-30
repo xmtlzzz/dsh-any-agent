@@ -62,7 +62,10 @@ export async function checkForUpdate({
       (async () => {
         try {
           const res = await fetchImpl(UPDATE_URL, { signal: ctl.signal, headers: { accept: 'application/json' } });
-          if (!res.ok) return { error: Number.isInteger(res.status) ? `HTTP ${res.status}` : 'invalid HTTP response' };
+          if (!res.ok) {
+            void res.body?.cancel?.().catch(() => {});
+            return { error: Number.isInteger(res.status) ? `HTTP ${res.status}` : 'invalid HTTP response' };
+          }
           const latest = (await res.json())?.version;
           return isVersion(latest) ? { latest } : { error: 'no version in the response' };
         } catch {

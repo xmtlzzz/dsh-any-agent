@@ -2,7 +2,7 @@
 
 # 🔐 Permissions
 
-Approval context masks GitHub, AWS, Slack and JWT tokens, common JSON credential fields inside strings, and X-Api-Key headers. If authenticated daemon shutdown fails, the service sends a termination signal only after verifying the process start time.
+Approval context masks GitHub, AWS, Slack and JWT tokens, credential fields in embedded JSON, URL passwords across schemes, and credentials in Authorization, Proxy-Authorization, Cookie, Set-Cookie and X-Api-Key headers. If authenticated daemon shutdown fails, the service sends a termination signal only after verifying the process start time.
 
 | Tier | Approval default | Use for |
 |---|---|---|

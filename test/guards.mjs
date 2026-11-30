@@ -8,6 +8,7 @@
  * 所以约定：**非法/过小的值一律压到安全侧**，并由本测试固定下来。
  */
 
+import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -37,6 +38,8 @@ function read(env) {
     const b = await import(${JSON.stringify(lk)});
     const { profile, backend } = a.resolveTeamProfile();
     process.stdout.write(JSON.stringify({
+      home: a.DSH_HOME, state: a.STATE_FILE, defaultState: a.USING_DEFAULT_STATE, runs: a.RUNS_DIR,
+      reviews: a.REVIEWS_DIR, live: a.LIVE_DIR, settings: a.TEAM_SETTINGS_FILE, timeout: a.REQUEST_TIMEOUT_MS,
       ttl: a.IDLE_TTL_MS, reap: a.REAP_INTERVAL_MS, stale: b.STALE_MS, maxLive: a.MAX_LIVE,
       team: a.TEAM_MODE, active: Boolean(backend), profile,
       permission: a.DEFAULT_PERMISSION, allowFull: a.ALLOW_FULL_ACCESS,
@@ -114,6 +117,21 @@ check('★ 空串的 IDLE_TTL_MS → 默认 600000（10 分钟）', blanks.ttl =
 check('★ 空串的 REAP_INTERVAL_MS → 默认 30000（不是 0）', blanks.reap === 30_000, String(blanks.reap));
 check('★ 空串的 LOCK_STALE_MS → 默认 90000', blanks.stale === 90_000, String(blanks.stale));
 check('★★ 空串的 MAX_LIVE → 默认 4（不是 0=不限）', blanks.maxLive === 4, String(blanks.maxLive));
+
+const fixtureHome = join(tmpdir(), 'config-user');
+for (const blank of ['', '   ']) {
+  const cfg = read({ HOME: fixtureHome, USERPROFILE: fixtureHome, DSH_HOME: blank, DSH_MCP_PROFILE: blank,
+    DSH_MCP_STATE: blank, DSH_MCP_SETTINGS: blank, DSH_MCP_RUNS_DIR: blank, DSH_MCP_REVIEWS_DIR: blank,
+    DSH_MCP_LIVE_DIR: blank, DSH_MCP_REQUEST_TIMEOUT_MS: blank ? '-1' : '0' });
+  const base = join(fixtureHome, '.dsh', '.dsh-any-agent');
+  check('Blank paths and nonpositive timeouts select defaults', cfg.home === dirname(base) && cfg.defaultState &&
+    cfg.state === join(base, 'conversations.json') && cfg.settings === join(base, 'settings.json') &&
+    cfg.runs === join(base, 'runs') && cfg.reviews === join(base, 'reviews') && cfg.live === join(base, 'live') &&
+    cfg.profile === 'dsh-mcp' && cfg.timeout === 60_000);
+}
+const trimmed = read({ DSH_MCP_PROFILE: '  custom  ', DSH_MCP_STATE: '  custom.json  ', DSH_MCP_REQUEST_TIMEOUT_MS: '1234' });
+check('Nonempty overrides are trimmed and positive timeouts preserved',
+  trimmed.profile === 'custom' && trimmed.state === 'custom.json' && !trimmed.defaultState && trimmed.timeout === 1234);
 
 console.log('\n[1c] ★ MAX_LIVE 的取值边界');
 for (const [v, want, label] of [

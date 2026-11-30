@@ -16,14 +16,20 @@ export function hostPath(env = process.env, platform = process.platform) {
     .split(path.delimiter)
     .map((dir) => windows ? dir.replace(/^"(.*)"$/, '$1') : dir)
     .filter((dir) => isHostAbsolute(dir, platform));
-  const childEnv = { ...env, [key]: dirs.join(path.delimiter) };
-  if (windows) childEnv.NoDefaultCurrentDirectoryInExePath = '1';
+  const childEnv = { ...env };
+  if (windows) {
+    for (const name of Object.keys(childEnv)) {
+      if (['PATH', 'NODEFAULTCURRENTDIRECTORYINEXEPATH'].includes(name.toUpperCase())) delete childEnv[name];
+    }
+    childEnv.NoDefaultCurrentDirectoryInExePath = '1';
+  }
+  childEnv[key] = dirs.join(path.delimiter);
   return { dirs, env: childEnv };
 }
 
 /** Windows utilities shipped with the OS must be launched from System32. */
 export function windowsSystemExecutable(...parts) {
-  const root = process.env.SystemRoot ?? 'C:\\Windows';
+  const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
   if (!isHostAbsolute(root, 'win32')) return null;
   return win32.join(root, 'System32', ...parts);
 }

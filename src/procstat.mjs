@@ -32,14 +32,14 @@ export function isPidAlive(pid) {
 let cache = { at: 0, map: new Map() };
 let inflight = null;
 
-function parseTasklist(out) {
+export function parseTasklist(out) {
   const map = new Map();
   for (const line of out.split('\n')) {
     const cols = line.match(/"[^"]*"/g);
     if (!cols || cols.length < 5) continue;
     const pid = Number(cols[1].slice(1, -1));
-    const kb = /([\d,]+)\s*K/i.exec(cols[4]);
-    if (Number.isFinite(pid) && kb) map.set(pid, Number(kb[1].replace(/,/g, '')) / 1024);
+    const kb = /^\s*(\d[\d,.\s\u00A0\u202F]*)\s*[^\d\s]+\s*$/.exec(cols[4].slice(1, -1));
+    if (validPid(pid) && kb) map.set(pid, Number(kb[1].replace(/\D/g, '')) / 1024);
   }
   return map;
 }

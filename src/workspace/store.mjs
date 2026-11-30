@@ -48,17 +48,25 @@ function emptyDoc() {
 
 /** 读取工作区注册表。解析失败 fail-closed，绝不覆盖 GUI 列表。 */
 function readDoc() {
-  if (!existsSync(WORKSPACE_FILE)) return emptyDoc();
   let parsed;
   try {
     parsed = JSON.parse(readFileSync(WORKSPACE_FILE, 'utf8'));
   } catch (e) {
+    if (e.code === 'ENOENT') return emptyDoc();
     throw new Error(L(`workspace.json 无法解析，已保持原样不写入: ${WORKSPACE_FILE}（${e.message}）`, `Could not parse workspace.json at ${WORKSPACE_FILE} (${e.message})`));
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error(L(`workspace.json 结构异常（不是对象），已保持原样不写入: ${WORKSPACE_FILE}`, `Expected an object in workspace.json at ${WORKSPACE_FILE}`));
   }
   const doc = parsed;
+  if (doc.unit?.version != null && doc.unit.version !== DSH_WORKSPACE_SCHEMA_VERSION) {
+    throw new Error(L(`workspace.json 版本不受支持: ${doc.unit.version}`, `Unsupported workspace.json version: ${doc.unit.version}`));
+  }
+  for (const [field, value] of Object.entries({ global: doc.global, tables: doc.tables, 'tables.workspaces': doc.tables?.workspaces })) {
+    if (value !== undefined && (value === null || typeof value !== 'object' || Array.isArray(value))) {
+      throw new Error(L(`workspace.json 字段 ${field} 必须是对象`, `Expected an object at workspace.json ${field}`));
+    }
+  }
   doc.global ??= emptyDoc().global;
   doc.global.workspaceIds ??= [];
   doc.global.archivedSessionIds ??= [];
@@ -158,10 +166,10 @@ export function backfillWorkspaces({ includeTemp = false, dryRun = false, pruneM
   };
   try {
     return workspaceTransaction(dryRun, () => {
-      const byCwd = scanSessions();
+      const live = new Set();
+      const byCwd = scanSessions(live);
       const doc = readDoc();
       const nowIso = new Date().toISOString();
-      const live = new Set();
       for (const sessions of byCwd.values()) for (const s of sessions) live.add(s.id);
 
       for (const [cwd, sessions] of byCwd) {
@@ -254,7 +262,7 @@ function pruneWorkspacesBy(predicate, { dryRun = false, withCount = true } = {})
         removed.push(withCount ? { id, path: ws.path, sessions: ws?.sessionIds?.length ?? 0 } : { id, path: ws.path });
         dropWorkspace(doc, id);
       }
-      if (!dryRun) writeDoc(doc);
+      if (removed.length && !dryRun) writeDoc(doc);
       return { removed };
     });
   } catch (e) {

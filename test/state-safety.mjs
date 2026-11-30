@@ -7,6 +7,7 @@
  *   [4] 非法数值环境变量落到安全侧（负 TTL 不清空哨兵；空串权限/思考档回落默认）
  */
 
+import assert from 'node:assert/strict';
 import fs, { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, truncateSync, utimesSync, readdirSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { mock } from 'node:test';
@@ -53,6 +54,16 @@ function runNode(script, env) {
 }
 
 try {
+  const { isSafeSessionId, assertSafeId } = await import('../src/ids.mjs');
+  for (const id of ['valid.', 'CON', 'PRN.data', 'aUx', 'NUL', 'Com9.txt', 'lPt1.log']) {
+    assert.equal(isSafeSessionId(id), false);
+    assert.throws(() => assertSafeId(id));
+  }
+  for (const id of ['console', 'COM10', 'lpt1-backup', 'ordinary.name']) {
+    assert.equal(isSafeSessionId(id), true);
+    assert.equal(assertSafeId(id), id);
+  }
+
   console.log('\n[1] 默认路径在用户可写目录');
   check('★ STATE_FILE 在 $DSH_HOME/.dsh-any-agent 下', cfg.STATE_FILE.startsWith(join(home, '.dsh-any-agent')), cfg.STATE_FILE);
   check('★ RUNS_DIR 跟着状态目录走', cfg.RUNS_DIR.startsWith(join(home, '.dsh-any-agent')), cfg.RUNS_DIR);

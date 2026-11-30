@@ -9,6 +9,7 @@
  *   5. 现有输出不变：tools_used 不混入 live 跟踪字段；
  *   6. 失败路径 / 审批裁决 / 排队 / forget 都有对应事件或清理。
  */
+import { withBuiltinMock } from './mock-builtin.mjs';
 import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { mock } from 'node:test';
@@ -374,6 +375,14 @@ try {
     check('无事件时提示空状态，并保留目录原有文件', () =>
       empty[0] === 'ok' && empty[1].includes('0 个会话') && empty[1].includes('还没有任何事件') &&
       readdirSync(emptyDir).length === 1 && readFileSync(join(emptyDir, existing), 'utf8') === 'keep');
+    const vanished = join(liveDir, 'vanished');
+    mkdirSync(vanished);
+    const list = fs.readdirSync;
+    withBuiltinMock(fs, 'readdirSync', (path, options) => {
+      if (path === vanished) throw new Error('vanished during scan');
+      return list(path, options);
+    }, () => check('Unreadable live session does not hide other events',
+      () => inspectLive({ dir: liveDir, level: 'detail' })[1].includes('最近一条事件')));
     const normal = inspectLive({ dir: liveDir, level: 'detail' });
     check('有事件时报会话数、占用和最近事件时间', () => normal[0] === 'ok' && /\d+ 个会话/.test(normal[1]) && !normal[1].includes(' 0 个会话') && normal[1].includes('最近一条事件'));
   }

@@ -2,7 +2,7 @@
 
 # 🔐 权限
 
-审批上下文会掩去 GitHub、AWS、Slack 和 JWT 令牌、JSON 字符串中的常见凭据字段及 X-Api-Key 请求头。常驻进程控制通道不可用时，仅在操作系统确认 PID 启动时间后发送终止信号。
+审批上下文会掩去 GitHub、AWS、Slack 和 JWT 令牌、内嵌 JSON 的凭据字段、各类 URL 中的密码，以及 Authorization、Proxy-Authorization、Cookie、Set-Cookie 和 X-Api-Key 请求头中的凭据。常驻进程控制通道不可用时，仅在操作系统确认 PID 启动时间后发送终止信号。
 
 | 档位 | 审批默认 | 用途 |
 |---|---|---|

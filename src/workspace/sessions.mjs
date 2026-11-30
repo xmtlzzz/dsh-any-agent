@@ -13,8 +13,11 @@ import { SAFE_SESSION_ID, SESSIONS_ROOT, isInside } from './paths.mjs';
 /** 读取一个会话头的第一个 zstd 帧（就是头行）。仅用于 CLI/测试清理，不用于 MCP 热路径。 */
 export function readHeader(file) {
   try {
-    const text = zstdDecompressSync(readFileSync(file)).toString('utf8');
-    return JSON.parse(text.split(/\r?\n/).find(Boolean));
+    const buf = zstdDecompressSync(readFileSync(file));
+    let start = 0;
+    while (start < buf.length && (buf[start] === 0x0a || buf[start] === 0x0d)) start++;
+    const nl = buf.indexOf(0x0a, start);
+    return JSON.parse(buf.subarray(start, nl < 0 ? buf.length : nl).toString('utf8'));
   } catch {
     return null;
   }
@@ -54,7 +57,8 @@ export async function readHeaderAsync(file, { timeoutMs = 5000, maxHeaderBytes =
     zs.on('error', () => finish(null));
     zs.on('data', (chunk) => {
       buf += decoder.write(chunk);
-      const nl = buf.search(/\r?\n/);
+      buf = buf.replace(/^(?:\r?\n)+/, '');
+      const nl = buf.indexOf('\n');
       if (nl >= 0) parseLine(buf.slice(0, nl));
       else if (buf.length > maxHeaderBytes) finish(null);
     });
@@ -71,21 +75,17 @@ export async function readHeaderAsync(file, { timeoutMs = 5000, maxHeaderBytes =
 /**
  * 扫描磁盘上所有会话，按 header.cwd 归组。会话根目录不可读时抛错（fail-closed）。
  */
-export function scanSessions() {
+export function scanSessions(onDisk = undefined) {
   const byCwd = new Map();
   if (!existsSync(SESSIONS_ROOT)) {
     throw new Error(L(`会话目录不存在或不可读: ${SESSIONS_ROOT}`, `Could not read the sessions directory: ${SESSIONS_ROOT}`));
   }
-  for (const bucket of readdirSync(SESSIONS_ROOT)) {
-    const bucketPath = join(SESSIONS_ROOT, bucket);
-    let dirs;
-    try {
-      dirs = readdirSync(bucketPath, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const d of dirs) {
-      if (!d.isDirectory()) continue;
+  for (const bucket of readdirSync(SESSIONS_ROOT, { withFileTypes: true })) {
+    if (!bucket.isDirectory() || bucket.isSymbolicLink()) continue;
+    const bucketPath = join(SESSIONS_ROOT, bucket.name);
+    for (const d of readdirSync(bucketPath, { withFileTypes: true })) {
+      if (!d.isDirectory() || d.isSymbolicLink()) continue;
+      onDisk?.add(d.name);
       const header = readHeader(join(bucketPath, d.name, DSH_SESSION_LOG_FILE));
       if (!header?.cwd || !header?.id) continue;
       if (!byCwd.has(header.cwd)) byCwd.set(header.cwd, []);
@@ -107,12 +107,13 @@ export async function findSessionHeaderStatus(sessionId) {
   if (!existsSync(SESSIONS_ROOT)) return { status: 'missing', header: null, reason: L('会话目录不存在', 'sessions directory does not exist') };
   let buckets;
   try {
-    buckets = readdirSync(SESSIONS_ROOT);
+    buckets = readdirSync(SESSIONS_ROOT, { withFileTypes: true });
   } catch (e) {
     return { status: 'error', header: null, reason: L(`会话目录不可读: ${e.message}`, `sessions directory is not readable: ${e.message}`) };
   }
   for (const bucket of buckets) {
-    const f = join(SESSIONS_ROOT, bucket, sessionId, DSH_SESSION_LOG_FILE);
+    if (!bucket.isDirectory() || bucket.isSymbolicLink()) continue;
+    const f = join(SESSIONS_ROOT, bucket.name, sessionId, DSH_SESSION_LOG_FILE);
     if (!existsSync(f)) continue;
     const header = await readHeaderAsync(f);
     if (header?.id === sessionId) return { status: 'found', header, file: f };
@@ -135,8 +136,9 @@ export async function findSessionHeader(sessionId) {
 export function listSessionEntries() {
   const entries = [];
   if (!existsSync(SESSIONS_ROOT)) return entries;
-  for (const bucket of readdirSync(SESSIONS_ROOT)) {
-    const bucketPath = join(SESSIONS_ROOT, bucket);
+  for (const bucket of readdirSync(SESSIONS_ROOT, { withFileTypes: true })) {
+    if (!bucket.isDirectory() || bucket.isSymbolicLink()) continue;
+    const bucketPath = join(SESSIONS_ROOT, bucket.name);
     let dirs;
     try {
       dirs = readdirSync(bucketPath, { withFileTypes: true });

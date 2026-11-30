@@ -15,6 +15,7 @@ export function listDaemons() {
     const infoFile = join(STATE_DIR, name);
     try {
       const info = JSON.parse(readFileSync(infoFile, 'utf8'));
+      if (!info || typeof info !== 'object' || Array.isArray(info)) continue;
       out.push({
         id: m[1],
         pid: info.pid ?? null,

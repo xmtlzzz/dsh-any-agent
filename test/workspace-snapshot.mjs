@@ -13,6 +13,9 @@
  * 临时目录一律 os.tmpdir() + mkdtemp，收尾经 sandbox-home 的守卫删除。
  */
 
+import assert from 'node:assert/strict';
+import { hostPath, windowsSystemExecutable } from '../src/host-executable.mjs';
+import { parseTasklist } from '../src/procstat.mjs';
 import { copyFileSync, existsSync, linkSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -80,6 +83,32 @@ const { gitStatus, sameWorkspaceSnapshot } = await import('../src/hub.mjs');
 const { createWorktree } = await import('../src/worktree.mjs');
 
 try {
+  const { env, dirs } = hostPath({
+    PATH: '.;C:\\Windows', Path: '.;relative', PaTh: '..', nodefaultcurrentdirectoryinexepath: '0',
+  }, 'win32');
+  assert.deepEqual(dirs, ['C:\\Windows']);
+  assert.deepEqual(env, { PATH: 'C:\\Windows', NoDefaultCurrentDirectoryInExePath: '1' });
+  const systemRoot = process.env.SystemRoot;
+  const windir = process.env.windir;
+  try {
+    process.env.SystemRoot = '';
+    process.env.windir = 'D:\\OS';
+    assert.equal(windowsSystemExecutable('reg.exe'), 'D:\\OS\\System32\\reg.exe');
+    process.env.windir = '';
+    assert.equal(windowsSystemExecutable('reg.exe'), 'C:\\Windows\\System32\\reg.exe');
+  } finally {
+    if (systemRoot === undefined) delete process.env.SystemRoot;
+    else process.env.SystemRoot = systemRoot;
+    if (windir === undefined) delete process.env.windir;
+    else process.env.windir = windir;
+  }
+  const csv = (pid, memory) => ['process', pid, 'Console', '1', memory].map((col) => '"' + col + '"').join(',');
+  for (const memory of ['12,345 K', '12.345 K', '12\u00a0345 Ko', '12\u202f345 KB']) {
+    const rows = [42, 0, -1, 1.5, 2147483648].map((pid) => csv(pid, memory));
+    assert.deepEqual([...parseTasklist(rows.join('\n'))], [[42, 12345 / 1024]]);
+  }
+  check('Host environment and localized process-memory samples', true);
+
   console.log('\n[1] 同一状态行但内容变了（回合前已经是 M foo.js）');
   {
     const repo = makeRepo('same-line');

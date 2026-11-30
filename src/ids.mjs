@@ -13,13 +13,15 @@ import { L } from './lang.mjs';
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 
+const reservedName = (value) => value.endsWith('.') || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(value);
+
 /** Single directory or filename component used by live streams and projection caches. */
 export function isSafeSessionId(value) {
-  return typeof value === 'string' && value !== '.' && value !== '..' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
+  return typeof value === 'string' && !reservedName(value) && /^[A-Za-z0-9._-]{1,128}$/.test(value);
 }
 
 export function assertSafeId(value, label = 'id') {
-  if (typeof value !== 'string' || value === '.' || value === '..' || !SAFE_ID.test(value)) {
+  if (typeof value !== 'string' || reservedName(value) || !SAFE_ID.test(value)) {
     throw new Error(L(
       `${label} 非法：只允许字母/数字开头、由字母/数字/._- 组成的单段 id（最长 200）: ${JSON.stringify(value)}`,
       `Invalid ${label}: must be a single-segment id starting with a letter or digit using only letters, digits, and ._- (max 200 chars): ${JSON.stringify(value)}`,

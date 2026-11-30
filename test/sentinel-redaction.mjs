@@ -25,6 +25,27 @@ const check = (name, cond, detail = '') => {
   }
 };
 
+const { sanitizeApprovalContext } = await import('../src/redact.mjs');
+const keys = ['api_key', 'authorization', 'proxy_authorization', 'cookie', 'set_cookie', 'password',
+  'passwd', 'secret', 'token', 'access_token', 'refresh-token', 'credential', 'credentials', 'headers',
+  'client_secret', 'private_key', 'access_key_id', 'oauth', 'x-api-key', 'auth_token', 'env', 'environment'];
+for (const key of keys) {
+  const redacted = sanitizeApprovalContext(JSON.stringify({ [key]: 'val"ue', label: 'keep' }));
+  check('Embedded JSON redacts ' + key, redacted === JSON.stringify({ [key]: '[REDACTED]', label: 'keep' }));
+}
+for (const header of ['Proxy-Authorization: Basic', 'Authorization: Digest', 'Authorization: Token',
+  'Authorization: Bearer', 'Cookie:', 'Set-Cookie:', 'X-Api-Key:']) {
+  const value = header.startsWith('X-') ? '"leave-no-trace"' : 'leave-no-trace';
+  check('Redacts ' + header, !sanitizeApprovalContext(header + ' ' + value).includes('leave-no-trace'));
+}
+for (const scheme of ['postgres', 'mysql', 'mongodb+srv', 'redis', 'amqp', 'wss', 'ftp', 'socks5']) {
+  const url = scheme + '://' + (scheme === 'redis' ? '' : 'user') + ':private@host/db';
+  check('URL userinfo in ' + scheme, sanitizeApprovalContext(url) === scheme + '://[REDACTED]@host/db');
+}
+check('Uppercase key prefixes are removed', sanitizeApprovalContext('SK-12345678 AK-98765432') === '[REDACTED] [REDACTED]');
+const prose = 'A cookie recipe and authorization guide at https://example.org/help';
+check('Ordinary prose and URL remain readable', sanitizeApprovalContext(prose) === prose);
+
 console.log('\n[1] 思考剥离');
 const withThinking = sanitizeResultForSentinel({
   answer: 'A',

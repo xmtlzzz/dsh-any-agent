@@ -272,6 +272,16 @@ try {
   const dryIds = dry.victims.map((v) => v.id).sort();
   check('扫荡干跑命中全部测试会话（含子会话）', JSON.stringify(dryIds) === JSON.stringify([...TEST_IDS].sort()), JSON.stringify(dryIds));
   check('干跑不报告任何拒绝（扫荡不会"选中"非测试会话）', dry.skipped.length === 1 && dry.skipped[0].id === S.aChildReal, JSON.stringify(dry.skipped));
+  const conflict = join(metaDir, S.a + '.json');
+  const originalMeta = readText(conflict);
+  try {
+    writeFileSync(conflict, JSON.stringify({ cwd: CWD.real }));
+    const sweep = residue.sweepTestResidue({ dryRun: true, tmpRoot: fakeTmpRoot });
+    check('Conflicting header and sidecar evidence produces one refusal per session',
+      sweep.project.refused.filter((r) => r.id === S.a).length === 1);
+  } finally {
+    writeFileSync(conflict, originalMeta);
+  }
   const dryFull = residue.sweepTestResidue({ dryRun: true, minOrphanAgeMs: 0, tmpRoot: fakeTmpRoot });
   check('sweepTestResidue 干跑同样命中', dryFull.sessions.count === TEST_IDS.length);
   check('★ 干跑后整个沙箱 DSH_HOME 逐字节不变', sameTree(treeBefore.dsh, treeHashes(dshHome)));
@@ -348,7 +358,11 @@ try {
   mkdirSync(join(runsDir, stateOnlyNone), { recursive: true });
   writeFileSync(join(runsDir, stateOnlyNone, 'run-x-1.json'), '{}');
 
+  writeFileSync(join(sessionsRoot, 'desktop.ini'), '');
+  const preview = residue.sweepTestResidue({ dryRun: true, minOrphanAgeMs: 60_000, tmpRoot: fakeTmpRoot });
   const r6 = residue.sweepTestResidue({ minOrphanAgeMs: 60_000, tmpRoot: fakeTmpRoot });
+  check('Dry-run counts each artifact once and matches actual cleanup',
+    JSON.stringify(preview.project.removed) === JSON.stringify(r6.project.removed));
   const gone6 = r6.sessions.victims.map((v) => v.id).sort();
   check('扫荡清掉剩下的两个测试会话（桌面 + ws-probe）', JSON.stringify(gone6) === JSON.stringify([S.desk, S.scratch].sort()), JSON.stringify(gone6));
   for (const id of [S.desk, S.scratch]) {

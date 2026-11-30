@@ -2,7 +2,7 @@
  * 测试会话与孤儿投影缓存的受保护清理（唯一会删除磁盘会话文件的模块）。
  */
 
-import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { L } from '../lang.mjs';
 import {
@@ -96,8 +96,10 @@ export function purgeTestSessions({ dryRun = false, ids = [], roots = [], idsOnl
     }
     for (const bp of touchedBuckets) {
       try {
-        if (readdirSync(bp).length === 0) rmSync(bp, { recursive: true, force: true });
-      } catch {}
+        rmdirSync(bp);
+      } catch (e) {
+        if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(e.code)) throw e;
+      }
     }
     const reg = unregisterSessions(removedIds);
     return { count: list.length, victims: list, skipped, registry: reg };
@@ -108,23 +110,29 @@ export function purgeTestSessions({ dryRun = false, ids = [], roots = [], idsOnl
 /** 清理投影缓存里的孤儿（只删 cwd 是测试目录且超出 minAgeMs 的条目；目录不可读时 fail-closed）。 */
 export function purgeOrphanProjcache({ dryRun = false, minAgeMs = 60_000 } = {}) {
   const res = { count: 0, bytes: 0, victims: [], kept_non_test: 0, error: null };
-  if (!existsSync(PROJCACHE_DIR)) return res;
+  let files;
+  try {
+    files = readdirSync(PROJCACHE_DIR);
+  } catch (e) {
+    return e.code === 'ENOENT' ? res : { ...res, error: e.message };
+  }
   const onDisk = new Set();
   try {
-    for (const bucket of readdirSync(SESSIONS_ROOT)) {
+    for (const bucket of readdirSync(SESSIONS_ROOT, { withFileTypes: true })) {
+      if (!bucket.isDirectory() || bucket.isSymbolicLink()) continue;
       try {
-        for (const d of readdirSync(join(SESSIONS_ROOT, bucket), { withFileTypes: true })) {
+        for (const d of readdirSync(join(SESSIONS_ROOT, bucket.name), { withFileTypes: true })) {
           if (d.isDirectory()) onDisk.add(d.name);
         }
       } catch {
-        return { ...res, error: L(`分桶不可读: ${bucket}`, `Unreadable session bucket: ${bucket}`) };
+        return { ...res, error: L(`分桶不可读: ${bucket.name}`, `Unreadable session bucket: ${bucket.name}`) };
       }
     }
   } catch (e) {
     return { ...res, error: L(`会话目录不可读: ${e.message}`, `Unreadable sessions directory: ${e.message}`) };
   }
   const now = Date.now();
-  for (const f of readdirSync(PROJCACHE_DIR)) {
+  for (const f of files) {
     if (!f.endsWith('.json')) continue;
     const id = f.slice(0, -5);
     if (!SAFE_SESSION_ID.test(id) || onDisk.has(id)) continue;
@@ -135,7 +143,7 @@ export function purgeOrphanProjcache({ dryRun = false, minAgeMs = 60_000 } = {})
     } catch {
       continue;
     }
-    if (!st.isFile() || now - st.mtimeMs < minAgeMs) continue;
+    if (!st.isFile() || (minAgeMs > 0 && now - st.mtimeMs < minAgeMs)) continue;
     let cwd = '';
     try {
       cwd = JSON.parse(readFileSync(file, 'utf8'))?.record?.identity?.cwd ?? '';

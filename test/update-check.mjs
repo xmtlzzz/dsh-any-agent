@@ -95,6 +95,10 @@ try {
 
   console.log('\n[3] 查不到时报"未知"，不缓存、不抛错');
   {
+    let cancelled = 0;
+    const response = await checkForUpdate({ cacheFile: join(root, 'cancel.json'),
+      fetchImpl: async () => ({ ok: false, status: 503, body: { async cancel() { cancelled++; throw new Error('closed'); } } }) });
+    check('Non-OK body is released even when cancellation rejects', cancelled === 1 && response.error === 'HTTP 503');
     const cases = [
       ['离线（fetch 抛错）', () => { throw new TypeError('fetch failed'); }, /fetch failed/],
       ['HTTP 500', () => json({}, 500), /HTTP 500/],

@@ -19,8 +19,9 @@
  */
 
 import { DSH_PKG_PARTS, DSH_ASAR_ROOT } from './dsh-contract.mjs';
+import { randomUUID } from 'node:crypto';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { readFile, rm, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -87,36 +88,29 @@ export function cmpVersion(a, b) {
 export function satisfiesNodeRange(range, version) {
   if (!range || !version) return null;
   const v = String(version).replace(/^v/, '');
-  let understood = true;
-  const alt = String(range)
-    .split('||')
-    .map((part) =>
-      part
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean)
-        .every((cmp) => {
-          const m = /^(>=|<=|>|<|=|\^|~)?v?(\d+(?:\.\d+){0,2}(?:-[\w.]+)?)$/.exec(cmp);
-          if (!m) {
-            understood = false;
-            return false;
-          }
-          const [, op = '=', target] = m;
-          const d = cmpVersion(v, target);
-          const major = (s) => Number(String(s).split('.')[0]);
-          switch (op) {
-            case '>=': return d >= 0;
-            case '>': return d > 0;
-            case '<=': return d <= 0;
-            case '<': return d < 0;
-            case '^': return d >= 0 && major(v) === major(target);
-            case '~': return d >= 0 && String(v).split('.').slice(0, 2).join('.') === String(target).split('.').slice(0, 2).join('.');
-            default: return d === 0;
-          }
-        }),
-    );
-  if (alt.some(Boolean)) return true;
-  return understood ? false : null;
+  const groups = String(range).split('||').map((part) => part.trim());
+  if (groups.some((part) => !part)) return null;
+  const results = groups.map((group) => {
+    const tokens = group.split(/\s+/).map((cmp) =>
+      /^(>=|<=|>|<|=|\^|~)?v?(\d+(?:\.\d+){0,2}(?:-[\w.]+)?)$/.exec(cmp));
+    if (tokens.some((token) => !token)) return null;
+    return tokens.every(([, op = '=', target]) => {
+      const d = cmpVersion(v, target);
+      const [major, minor] = target.split('-')[0].split('.');
+      const [vMajor, vMinor] = v.split('-')[0].split('.');
+      switch (op) {
+        case '>=': return d >= 0;
+        case '>': return d > 0;
+        case '<=': return d <= 0;
+        case '<': return d < 0;
+        case '^': return d >= 0 && vMajor === major;
+        case '~': return d >= 0 && vMajor === major && (minor === undefined || vMinor === minor);
+        default: return d === 0;
+      }
+    });
+  });
+  if (results.includes(true)) return true;
+  return results.includes(null) ? null : false;
 }
 
 // ── asar 只读访问（纯 Node，不需要 Electron）──────────────────────
@@ -139,12 +133,13 @@ function readAsarHeader(asarPath) {
   try {
     fd = openSync(asarPath, 'r');
     const head = Buffer.alloc(8);
-    readSync(fd, head, 0, 8, 0);
+    if (readSync(fd, head, 0, 8, 0) !== 8) return null;
     const size = head.readUInt32LE(4);
-    if (size <= 8 || size > st.size) throw new Error('bad asar header size');
+    if (size <= 8 || size > 64 * 1024 * 1024 || 8 + size > st.size) throw new Error('bad asar header size');
     const hb = Buffer.alloc(size);
-    readSync(fd, hb, 0, size, 8);
+    if (readSync(fd, hb, 0, size, 8) !== size) return null;
     const strLen = hb.readUInt32LE(4);
+    if (8 + strLen > size) return null;
     value = { header: JSON.parse(hb.toString('utf8', 8, 8 + strLen)), base: 8 + size };
   } catch {
     value = null;
@@ -196,8 +191,12 @@ export function readMaybeAsar(p) {
   let fd;
   try {
     fd = openSync(split.asar, 'r');
-    const buf = Buffer.alloc(e.node.size);
-    readSync(fd, buf, 0, e.node.size, e.base + Number(e.node.offset));
+    const size = e.node.size;
+    const offset = Number(e.node.offset);
+    if (!Number.isSafeInteger(size) || size < 0 || !Number.isSafeInteger(offset) || offset < 0 ||
+        e.base + offset + size > fstatSync(fd).size) return null;
+    const buf = Buffer.alloc(size);
+    if (readSync(fd, buf, 0, size, e.base + offset) !== size) return null;
     return buf.toString('utf8');
   } catch {
     return null;
@@ -293,8 +292,8 @@ function windowsRegistryInstalls() {
   const reg = windowsSystemExecutable('reg.exe');
   if (!reg || !existsSync(reg)) return [];
   const found = [];
-  WIN_UNINSTALL_ROOTS.forEach((root, i) => {
-    const file = join(tmpdir(), `dsh-locate-${process.pid}-${Date.now()}-${i}.reg`);
+  WIN_UNINSTALL_ROOTS.forEach((root) => {
+    const file = join(tmpdir(), `dsh-locate-${randomUUID()}.reg`);
     try {
       execFileSync(reg, ['export', root, file, '/y'], {
         stdio: 'ignore',
@@ -315,10 +314,9 @@ async function windowsRegistryInstallsAsync() {
   if (process.platform !== 'win32') return [];
   const reg = windowsSystemExecutable('reg.exe');
   if (!reg || !existsSync(reg)) return [];
-  const stamp = Date.now();
   const batches = await Promise.all(
-    WIN_UNINSTALL_ROOTS.map(async (root, i) => {
-      const file = join(tmpdir(), `dsh-locate-async-${process.pid}-${stamp}-${i}.reg`);
+    WIN_UNINSTALL_ROOTS.map(async (root) => {
+      const file = join(tmpdir(), `dsh-locate-${randomUUID()}.reg`);
       try {
         await execFileAsync(reg, ['export', root, file, '/y'], { windowsHide: true, timeout: 5000 });
         return extractRegistryInstalls(await readFile(file, 'utf16le'));
@@ -350,14 +348,15 @@ function defaultDesktopDirs() {
 
 /** 由 asar 路径推导桌面版可执行文件（显式 DSH_BIN 指进 asar 时也用它）。 */
 export function desktopExeForAsar(asarPath, exeHint = null) {
-  if (exeHint && isHostAbsolute(exeHint) && existsSync(exeHint)) return exeHint;
+  if (exeHint && isHostAbsolute(exeHint) && isRegularFile(exeHint) &&
+      (process.platform !== 'darwin' || !basename(exeHint).startsWith('.'))) return exeHint;
   const resources = dirname(asarPath);
   if (process.platform === 'darwin' && basename(resources) === 'Resources') {
     const macos = join(dirname(resources), 'MacOS');
     const named = join(macos, DESKTOP_NAME);
-    if (existsSync(named)) return named;
+    if (isRegularFile(named)) return named;
     try {
-      const first = readdirSync(macos)[0];
+      const first = readdirSync(macos).find((f) => !f.startsWith('.') && isRegularFile(join(macos, f)));
       return first ? join(macos, first) : null;
     } catch {
       return null;
@@ -370,11 +369,11 @@ export function desktopExeForAsar(asarPath, exeHint = null) {
       : [DESKTOP_NAME, 'deepseek-harness', 'dsh-desktop'];
   for (const n of names) {
     const p = join(root, n);
-    if (existsSync(p)) return p;
+    if (isRegularFile(p)) return p;
   }
   if (process.platform === 'win32') {
     try {
-      const exe = readdirSync(root).find((f) => /\.exe$/i.test(f) && !/^(uninstall|elevate)/i.test(f));
+      const exe = readdirSync(root).find((f) => /\.exe$/i.test(f) && !/^(uninstall|elevate)/i.test(f) && isRegularFile(join(root, f)));
       if (exe) return join(root, exe);
     } catch {}
   }
@@ -388,7 +387,7 @@ export function desktopCandidate({ dir, exe = null, displayVersion = null, via }
     process.platform === 'darwin' && /\.app$/i.test(dir)
       ? join(dir, 'Contents', 'Resources', 'app.asar')
       : join(dir, 'resources', 'app.asar');
-  if (!existsSync(asar)) return null;
+  if (!isRegularFile(asar)) return null;
   const bin = join(asar, ...DSH_ASAR_ROOT, 'lib', 'bin.js');
   if (!isDshEntry(bin)) return null;
   const runtime = desktopExeForAsar(asar, exe);
@@ -411,12 +410,14 @@ export function desktopCandidate({ dir, exe = null, displayVersion = null, via }
   };
 }
 
-function collectDesktopCandidates(registryInstalls) {
+export function collectDesktopCandidates(registryInstalls, defaultDirs = defaultDesktopDirs()) {
   const seen = new Set();
   const out = [];
-  const entries = [...registryInstalls, ...defaultDesktopDirs().map((dir) => ({ dir, via: 'default-path' }))];
+  const entries = [...registryInstalls, ...defaultDirs.map((dir) => ({ dir, via: 'default-path' }))];
   for (const e of entries) {
-    const k = e.dir.toLowerCase();
+    if (!isHostAbsolute(e.dir)) continue;
+    const dir = resolve(e.dir);
+    const k = process.platform === 'win32' ? dir.toLowerCase() : dir;
     if (seen.has(k)) continue;
     seen.add(k);
     const c = desktopCandidate(e);

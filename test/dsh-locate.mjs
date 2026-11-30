@@ -7,8 +7,9 @@
  */
 
 import assert from 'node:assert/strict';
+import { withBuiltinMock } from './mock-builtin.mjs';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { readFileSync, truncateSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +17,7 @@ import {
   applyRuntimeOverride,
   applyRuntimeOverrideAsync,
   cmpVersion,
+  collectDesktopCandidates,
   desktopCandidate,
   desktopExeForAsar,
   discoverDshAsync,
@@ -127,6 +129,15 @@ try {
     assert.equal(satisfiesNodeRange(null, '22.0.0'), null);
   });
 
+  check('Empty range branches, unsupported groups and major-only tilde', () => {
+    for (const range of ['   ', '>=20 ||', ' || >=20', '20.0.0 - 24.0.0']) {
+      assert.equal(satisfiesNodeRange(range, '22.1.0'), null, range);
+    }
+    assert.equal(satisfiesNodeRange('~24', '24.12.0'), true);
+    assert.equal(satisfiesNodeRange('~24', '25.0.0'), false);
+    assert.equal(satisfiesNodeRange('~24.2', '24.3.0'), false);
+  });
+
   console.log('\n[2] asar 只读访问（纯 Node）');
   check('splitAsarPath 拆出 asar 文件与内部路径', () => {
     const s = splitAsarPath(asarBin);
@@ -149,6 +160,41 @@ try {
     assert.ok(!existsMaybeAsar(join(bad, 'a.js')));
   });
 
+  check('Rejects inconsistent ASAR lengths, truncated payloads and oversized headers', () => {
+    const bad = join(root, 'bounds.asar');
+    const entry = join(bad, 'item');
+    const bytes = () => { writeAsar(bad, { item: 'hello' }); return readFileSync(bad); };
+    const large = bytes();
+    large.writeUInt32LE(64 * 1024 * 1024 + 1, 4);
+    writeFileSync(bad, large);
+    truncateSync(bad, 8 + large.readUInt32LE(4));
+    const read = fs.readSync;
+    const sizes = [];
+    withBuiltinMock(fs, 'readSync', (fd, buf, off, size, pos) => {
+      sizes.push(size);
+      return read(fd, buf, off, size, pos);
+    }, () => assert.equal(readMaybeAsar(entry), null));
+    assert.deepEqual(sizes, [8]);
+    const overFile = bytes();
+    overFile.writeUInt32LE(overFile.length, 4);
+    writeFileSync(bad, overFile);
+    assert.equal(existsMaybeAsar(entry), false);
+    const overHeader = bytes();
+    overHeader.writeUInt32LE(overHeader.readUInt32LE(4), 12);
+    writeFileSync(bad, overHeader);
+    assert.equal(existsMaybeAsar(entry), false);
+    writeFileSync(bad, bytes().subarray(0, -1));
+    assert.equal(readMaybeAsar(entry), null);
+    for (const at of [0, 8, 'payload']) {
+      const file = join(root, 'short-' + at + '.asar');
+      writeAsar(file, { item: 'text' });
+      withBuiltinMock(fs, 'readSync', (fd, buf, off, size, pos) => {
+        const count = read(fd, buf, off, size, pos);
+        return count - Number(pos === at || (at === 'payload' && pos > 8));
+      }, () => assert.equal(readMaybeAsar(join(file, 'item')), null));
+    }
+  });
+
   console.log('\n[3] 桌面版目录识别');
   check('★ 桌面版目录 → electron 运行时 + ELECTRON_RUN_AS_NODE', () => {
     const c = desktopCandidate({ dir: appDir, via: 'test' });
@@ -161,6 +207,58 @@ try {
     assert.equal(c.command, desktopExeForAsar(asar));
   });
   check('不是桌面版的目录 → null', () => assert.equal(desktopCandidate({ dir: join(root, 'empty'), via: 'test' }), null));
+
+  check('Desktop paths deduplicate equivalent directories and require regular executables', () => {
+    assert.notEqual(desktopExeForAsar(asar, appDir), appDir);
+    const dirs = [appDir, appDir + '/.', appDir + '/resources/..'];
+    const alternate = join(root, 'APP');
+    if (process.platform !== 'win32') {
+      // Use a genuinely distinct inode on case-sensitive filesystems.
+      if (!fs.existsSync(alternate)) {
+        fs.cpSync(appDir, alternate, { recursive: true });
+        dirs.push(alternate);
+      }
+    } else dirs.push(alternate);
+    const list = collectDesktopCandidates(dirs.map((dir) => ({ dir, via: 'fixture' })), []);
+    assert.equal(list.length,
+      dirs.includes(alternate) && process.platform !== 'win32' ? 2 : 1);
+    const fakeDir = join(root, 'directories-only');
+    mkdirSync(join(fakeDir, process.platform === 'win32' ? 'Fake.exe' : 'DeepSeek Harness'), { recursive: true });
+    assert.equal(desktopExeForAsar(join(fakeDir, 'resources', 'app.asar')), null);
+    if (process.platform === 'darwin') {
+      const mac = join(fakeDir, 'Contents', 'MacOS');
+      mkdirSync(join(mac, 'A-directory'), { recursive: true });
+      writeFileSync(join(mac, '.DS_Store'), '');
+      writeFileSync(join(mac, 'launcher'), '');
+      assert.equal(desktopExeForAsar(join(fakeDir, 'Contents', 'Resources', 'app.asar'), join(mac, '.DS_Store')), join(mac, 'launcher'));
+    }
+  });
+  if (process.platform === 'win32') {
+    check('Concurrent registry exports get distinct names even within a single clock tick', () => {
+      const system = join(root, 'registry-fixture');
+      mkdirSync(join(system, 'System32'), { recursive: true });
+      writeFileSync(join(system, 'System32', 'reg.exe'), '');
+      const probe = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import cp from 'node:child_process';
+        import { syncBuiltinESMExports } from 'node:module';
+        const files = [];
+        cp.execFileSync = (_cmd, args) => { files.push(args[2]); };
+        cp.execFile = (_cmd, args, _opts, callback) => { files.push(args[2]); callback(null, ''); };
+        syncBuiltinESMExports();
+        process.env.SystemRoot = process.argv[1];
+        Date.now = () => 1000;
+        const { discoverDsh, discoverDshAsync } = await import(${JSON.stringify(new URL('../src/dsh-locate.mjs', import.meta.url).href)});
+        discoverDsh({ fresh: true });
+        discoverDsh({ fresh: true });
+        await Promise.all([discoverDshAsync({ fresh: true }), discoverDshAsync({ fresh: true })]);
+        console.log(JSON.stringify(files));
+      `, system], { env: { ...process.env, DSH_RUNTIME: '' }, encoding: 'utf8' });
+      assert.equal(probe.status, 0, probe.stderr);
+      const files = JSON.parse(probe.stdout);
+      assert.equal(files.length, 12);
+      assert.equal(new Set(files).size, files.length);
+    });
+  }
 
   console.log('\n[4] 候选排序');
   const mk = (source, version, runtimeOk) => ({ source, version, runtimeOk });
@@ -247,6 +345,34 @@ try {
     assert.equal(structured.verdict, 'ok');
     assert.equal(text.split('\n')[0], 'Checks passed with warnings');
   });
+  check('Doctor warns when desktop and selected CLI both lack a version', () => {
+    const user = join(root, 'versionless');
+    const desktop = process.platform === 'win32' ? join(user, 'Programs', 'DeepSeek Harness')
+      : process.platform === 'darwin' ? join(user, 'Applications', 'DeepSeek Harness.app')
+      : join(user, '.local', 'share', 'deepseek-harness');
+    const resources = process.platform === 'darwin' ? join(desktop, 'Contents', 'Resources') : join(desktop, 'resources');
+    const launcher = process.platform === 'darwin' ? join(desktop, 'Contents', 'MacOS', 'DeepSeek Harness')
+      : join(desktop, process.platform === 'win32' ? 'DeepSeek Harness.exe' : 'DeepSeek Harness');
+    mkdirSync(resources, { recursive: true });
+    mkdirSync(dirname(launcher), { recursive: true });
+    writeFileSync(launcher, '');
+    writeAsar(join(resources, 'app.asar'), { dsh: { node_modules: { '@deepseek-ai': { dsh: { lib: { 'bin.js': '' } } } } } });
+    const entry = join(user, 'lib', 'bin.js');
+    mkdirSync(dirname(entry));
+    writeFileSync(entry, '');
+    const doctor = new URL('../src/doctor.mjs', import.meta.url).href;
+    const report = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { runDoctor } from ${JSON.stringify(doctor)};
+      if (process.platform === 'win32') process.env.SystemRoot = process.env.USERPROFILE;
+      const result = await runDoctor({ conversations: new Map() });
+      console.log(JSON.stringify(result.structured.checks.find(c => c.id === 'dsh_desktop')));
+    `], { encoding: 'utf8', timeout: 20000, env: { ...process.env, DSH_BIN: entry, DSH_RUNTIME: '',
+      DSH_HOME: join(user, '.dsh'), USERPROFILE: user, HOME: user, LOCALAPPDATA: user,
+      ProgramFiles: user, 'ProgramFiles(x86)': user, DSH_MCP_UPDATE_CHECK: '0' } });
+    assert.equal(report.status, 0, report.stderr);
+    assert.equal(JSON.parse(report.stdout).status, 'warn');
+  });
+
   check('DSH_BIN 指向不存在的路径或目录（含 asar）→ 清晰报错', () => {
     for (const path of [join(root, 'missing', 'bin.js'), root, dirname(asarBin)]) {
       process.env.DSH_BIN = path;

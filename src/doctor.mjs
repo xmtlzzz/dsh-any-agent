@@ -90,7 +90,13 @@ export function inspectLive({ dir = liveSettings().dir, level = liveSettings().l
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
     if (!ent.isDirectory()) continue;
     convs++;
-    for (const f of readdirSync(join(dir, ent.name), { withFileTypes: true })) {
+    let files;
+    try {
+      files = readdirSync(join(dir, ent.name), { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const f of files) {
       if (!f.isFile()) continue;
       try {
         const st = statSync(join(dir, ent.name, f.name));
@@ -175,7 +181,7 @@ export async function runDoctor(hub) {
       add('dsh_desktop', 'ok', L('未发现 DeepSeek Harness 桌面版（不影响使用）', 'DeepSeek Harness desktop app not found (not required)'));
     } else {
       const gui = desktops[0];
-      const same = gui.version === version;
+      const same = Boolean(version) && gui.version === version;
       add(
         'dsh_desktop',
         same ? 'ok' : 'warn',

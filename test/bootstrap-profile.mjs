@@ -10,6 +10,9 @@
  *   [6] yaml-lite 对 profile-example 的解析/序列化往返一致
  */
 
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { withBuiltinMock } from './mock-builtin.mjs';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, renameSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -38,6 +41,17 @@ const check = (name, cond, detail = '') => {
 
 check('Block scalar preserves sequence mapping and sibling', JSON.stringify(yamlLoad('- a: |\n    hi\n  b: 1')) === JSON.stringify([{ a: 'hi\n', b: 1 }]));
 check('Shallow and empty sequence scalars preserve siblings', JSON.stringify(yamlLoad('- a: |\n  hi\n- a: >\n  b: 1')) === JSON.stringify([{ a: 'hi\n' }, { a: '', b: 1 }]));
+for (const [input, expected] of [
+  ['- { id: foo, name: bar, }\n- [a, { k: v }, ]', [{ id: 'foo', name: 'bar' }, ['a', { k: 'v' }]]],
+  ['- config:\n  id: x\n-   config:\n    - y\n    id: z', [{ config: null, id: 'x' }, { config: ['y'], id: 'z' }]],
+  ['models:\n- id: gpt-4\nother: true', { models: [{ id: 'gpt-4' }], other: true }],
+  ['a: |\n  one\n    two\n  three\nb: >\nc: |', { a: 'one\n  two\nthree\n', b: '', c: '' }],
+]) {
+  assert.deepEqual(yamlLoad(input), expected);
+}
+const markers = ['foo:', 'k: v', '-', '---', '...'];
+assert.deepEqual(yamlLoad(yamlDump(markers)), markers);
+check('Ambiguous sequence scalars are quoted', markers.every((value) => yamlDump(markers).includes(JSON.stringify(value))));
 const empties = { a: {}, b: [], list: [{ a: {}, b: [] }, { b: [], a: {} }, [], {}] };
 check('Empty flow collections round trip inline and as indented blocks',
   yamlDump(empties).includes('- a: {}') && yamlDump(empties).includes('- b: []') &&
@@ -88,6 +102,7 @@ const SOURCE = `# source profile
       testprov:
         displayName: Test Provider
         apiKeyEnv: TEST_API_KEY
+        base_url: https://someone:sample@api.example.org/v2?api_key=private1&token=private2&key=private3&secret=private4&password=private5&page=1
         api: openai-completions
         baseURL: https://user:pass@api.example.com/v1
         headers:
@@ -97,6 +112,12 @@ const SOURCE = `# source profile
             name: test-model
             headers:
               X-Api-Key: sk-model-level-leak
+            apiKeyEnv: "not a variable"
+            customHeaders: { Route: private-header }
+            signingKey: private-signing
+            customToken: private-custom
+            nested: { apiKeyEnv: VALID_ENV }
+            labels: [kept, AK-private-value]
             input:
               - text
               - image
@@ -106,6 +127,10 @@ const SOURCE = `# source profile
   config:
     provider: testprov
     model: test-model
+- id: llm-deepseek
+  config: { apiKeyEnv: DO_NOT_ENABLE }
+- id: llm-deepseek
+  disabled: true
 - id: permission
   name: "@deepseek-ai/dsh-permission-presets"
   config:
@@ -144,6 +169,13 @@ try {
   check('不含模型级嵌套密钥', !/sk-model-level-leak|X-Api-Key/.test(text));
   check('baseURL 里的 userinfo 被清掉', !/user:pass@/.test(text) && text.includes('https://api.example.com/v1'), text.match(/baseURL:[^\n]*/)?.[0] ?? '');
   check('不含 defaultPreset（否则会覆盖权限档）', !/defaultPreset/.test(text));
+  const route = doc.find((e) => e.id === 'llm-pi-ai').config.providers.testprov;
+  check('URL credentials and query secrets are stripped while routing params survive',
+    route.base_url === 'https://api.example.org/v2?page=1');
+  check('Nested env references, header maps, secret suffixes and arrays are scrubbed',
+    route.models[0].apiKeyEnv === undefined && route.models[0].nested.apiKeyEnv === 'VALID_ENV' &&
+    JSON.stringify(route.models[0].labels) === '["kept"]' && !/private-|private[1-5]/.test(text));
+  check('Disabled source plugin stays disabled', !doc.some((e) => e.id === 'llm-deepseek'));
   const perm = Array.isArray(doc) ? doc.find((e) => e?.id === 'permission') : null;
   check('权限三档显式写入', perm?.config?.presets?.['read-only']?.sandbox === 'read-only' && perm?.config?.presets?.['workspace-write']?.sandbox === 'workspace-write' && perm?.config?.presets?.['danger-full-access']?.sandbox === 'danger-full-access', JSON.stringify(perm));
 
@@ -151,6 +183,36 @@ try {
   const second = runBootstrap();
   check('第二次 written=false', second.result?.ok === true && second.result?.written === false, JSON.stringify(second.result));
   check('第二次字节不变', readFileSync(outPath, 'utf8') === text);
+
+  process.env.DSH_HOME = home;
+  process.env.DSH_MCP_BOOTSTRAP = '1';
+  process.env.DSH_MCP_ROUTE_SOURCE = 'desktop';
+  const { inspectProfile, ensureProfile } = await import('../src/bootstrap.mjs');
+  const options = { teamProfile: { profile: 'test-mcp', backend: null } };
+  writeFileSync(outPath, text + '# edit\n');
+  check('Managed patch edits report drift', inspectProfile('test-mcp').drifted);
+  writeFileSync(outPath, text.replace('dsh-mcp:managed', 'user-managed'));
+  const inspected = inspectProfile('test-mcp');
+  check('Removing the marker transfers ownership even with old state',
+    !inspected.managed && !inspected.drifted && Boolean(ensureProfile(options).skipped));
+  rmSync(outPath);
+  mkdirSync(outPath);
+  check('Unreadable patch is reported without throwing or overwriting',
+    !inspectProfile('test-mcp').managed && ensureProfile(options).ok === false);
+  fs.rmdirSync(outPath);
+  writeFileSync(outPath, text);
+  const firstStart = join(home, 'profiles', 'concurrent-scaffold');
+  const link = fs.linkSync;
+  const raced = [];
+  withBuiltinMock(fs, 'linkSync', (source, destination) => {
+    if (dirname(destination) === firstStart) {
+      writeFileSync(destination, 'concurrent creator', { flag: 'wx' });
+      raced.push(destination);
+    }
+    return link(source, destination);
+  }, () => assert.ok(ensureProfile({ teamProfile: { profile: 'concurrent-scaffold', backend: null } }).ok));
+  check('Concurrent scaffold creators retain all three original files',
+    raced.length === 3 && raced.every((file) => readFileSync(file, 'utf8') === 'concurrent creator'));
 
   const userText = '# user maintained\n- id: acp\n  name: "@deepseek-ai/dsh-acp"\n  config:\n    provider: mine\n    model: mine\n';
   seedProfile('user-mcp', userText);

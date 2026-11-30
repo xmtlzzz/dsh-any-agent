@@ -97,7 +97,12 @@ export async function runStdioServer(log, { daemonFallback = null } = {}) {
   }
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
-  process.stdin.on('end', () => shutdown('stdin EOF'));
+  process.stdin.once('end', () => shutdown('stdin EOF'));
+  process.stdin.once('close', () => shutdown('stdin close'));
+  process.stdout.on('error', (e) => {
+    if (e.code === 'EPIPE') void shutdown('stdout EPIPE');
+  });
+  if (process.stdin.readableEnded) void shutdown('stdin EOF');
 }
 
 /**
