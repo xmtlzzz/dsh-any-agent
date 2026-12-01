@@ -66,7 +66,7 @@ const TARGETS = {
   codex: ['', '.codex/config.toml'],
   cursor: ['', '.cursor/mcp.json'],
   windsurf: ['', '.codeium/windsurf/mcp_config.json'],
-  zed: ['app', 'Zed/settings.json'],
+  zed: IS_WIN || IS_MAC ? ['app', 'Zed/settings.json'] : ['', '.config/zed/settings.json'],
   gemini: ['', '.gemini/settings.json'],
   antigravity: ['', '.gemini/config/mcp_config.json'],
   opencode: ['', '.config/opencode/opencode.json'],
@@ -74,7 +74,7 @@ const TARGETS = {
 };
 
 const home = makeSandboxHome('dsh-realcfg-');
-const appData = join(home, 'AppData', 'Roaming');
+const appData = IS_WIN ? join(home, 'AppData', 'Roaming') : IS_MAC ? join(home, 'Library', 'Application Support') : join(home, '.config');
 const cleanup = () => { try { removeSandbox(home); } catch { /* best effort */ } };
 
 const run = (args) => spawnSync(NODE, [SETUP, ...args, '--home', home], {

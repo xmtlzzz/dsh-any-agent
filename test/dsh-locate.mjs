@@ -233,32 +233,6 @@ try {
       assert.equal(desktopExeForAsar(join(fakeDir, 'Contents', 'Resources', 'app.asar'), join(mac, '.DS_Store')), join(mac, 'launcher'));
     }
   });
-  if (process.platform === 'win32') {
-    check('Concurrent registry exports get distinct names even within a single clock tick', () => {
-      const system = join(root, 'registry-fixture');
-      mkdirSync(join(system, 'System32'), { recursive: true });
-      writeFileSync(join(system, 'System32', 'reg.exe'), '');
-      const probe = spawnSync(process.execPath, ['--input-type=module', '-e', `
-        import cp from 'node:child_process';
-        import { syncBuiltinESMExports } from 'node:module';
-        const files = [];
-        cp.execFileSync = (_cmd, args) => { files.push(args[2]); };
-        cp.execFile = (_cmd, args, _opts, callback) => { files.push(args[2]); callback(null, ''); };
-        syncBuiltinESMExports();
-        process.env.SystemRoot = process.argv[1];
-        Date.now = () => 1000;
-        const { discoverDsh, discoverDshAsync } = await import(${JSON.stringify(new URL('../src/dsh-locate.mjs', import.meta.url).href)});
-        discoverDsh({ fresh: true });
-        discoverDsh({ fresh: true });
-        await Promise.all([discoverDshAsync({ fresh: true }), discoverDshAsync({ fresh: true })]);
-        console.log(JSON.stringify(files));
-      `, system], { env: { ...process.env, DSH_RUNTIME: '' }, encoding: 'utf8' });
-      assert.equal(probe.status, 0, probe.stderr);
-      const files = JSON.parse(probe.stdout);
-      assert.equal(files.length, 12);
-      assert.equal(new Set(files).size, files.length);
-    });
-  }
 
   console.log('\n[4] 候选排序');
   const mk = (source, version, runtimeOk) => ({ source, version, runtimeOk });
@@ -501,6 +475,30 @@ try {
     assert.equal(sec.values.DisplayIcon, 'D:\\Tools\\dsh\\DeepSeek Harness.exe,0');
     assert.equal(sec.values.Quoted, 'say "hi"');
     assert.equal(sec.values.EstimatedSize, undefined);
+    if (process.platform === 'win32') {
+      const system = join(root, 'registry-fixture');
+      mkdirSync(join(system, 'System32'), { recursive: true });
+      writeFileSync(join(system, 'System32', 'reg.exe'), '');
+      const probe = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import cp from 'node:child_process';
+        import { syncBuiltinESMExports } from 'node:module';
+        const files = [];
+        cp.execFileSync = (_cmd, args) => { files.push(args[2]); };
+        cp.execFile = (_cmd, args, _opts, callback) => { files.push(args[2]); callback(null, ''); };
+        syncBuiltinESMExports();
+        process.env.SystemRoot = process.argv[1];
+        Date.now = () => 1000;
+        const { discoverDsh, discoverDshAsync } = await import(${JSON.stringify(new URL('../src/dsh-locate.mjs', import.meta.url).href)});
+        discoverDsh({ fresh: true });
+        discoverDsh({ fresh: true });
+        await Promise.all([discoverDshAsync({ fresh: true }), discoverDshAsync({ fresh: true })]);
+        console.log(JSON.stringify(files));
+      `, system], { env: { ...process.env, DSH_RUNTIME: '' }, encoding: 'utf8' });
+      assert.equal(probe.status, 0, probe.stderr);
+      const files = JSON.parse(probe.stdout);
+      assert.equal(files.length, 12);
+      assert.equal(new Set(files).size, files.length);
+    }
   });
 
   console.log('\n[8] 异步发现与运行时探测');

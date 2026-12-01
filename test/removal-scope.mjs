@@ -232,11 +232,16 @@ console.log('\n[3] Zed -- unrelated settings and sibling context servers survive
       other: { command: 'other-mcp', args: [] },
     },
   };
-  const home = sandbox({ 'Zed/settings.json': JSON.stringify(existing, null, 2) });
+  const zed = process.platform === 'win32'
+    ? 'Zed/settings.json'
+    : process.platform === 'darwin'
+      ? 'Library/Application Support/Zed/settings.json'
+      : '.config/zed/settings.json';
+  const home = sandbox({ [zed]: JSON.stringify(existing, null, 2) });
 
   run(home, ['--yes', '--only', 'zed']);
   run(home, ['--remove', '--yes', '--only', 'zed']);
-  const after = JSON.parse(readFileSync(join(home, 'Zed', 'settings.json'), 'utf8'));
+  const after = JSON.parse(readFileSync(join(home, ...zed.split('/')), 'utf8'));
 
   check('theme survived', after.theme === 'One Dark');
   check('vim_mode survived', after.vim_mode === true);

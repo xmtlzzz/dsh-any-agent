@@ -311,7 +311,11 @@ console.log('\n[11] repair refreshes the launch fields without replacing existin
   const cursor = '.cursor/mcp.json';
   const codex = '.codex/config.toml';
   const opencode = '.config/opencode/opencode.json';
-  const zed = ['win32', 'darwin'].includes(platform()) ? 'Zed/settings.json' : '.config/zed/settings.json';
+  const zed = platform() === 'win32'
+    ? 'Zed/settings.json'
+    : platform() === 'darwin'
+      ? 'Library/Application Support/Zed/settings.json'
+      : '.config/zed/settings.json';
   const rows = {
     [cursor]: '{"mcpServers":{"dsh-any-agent":{"command":' + previousNode + ',"args":' + previousArgs + ',"env":' + env + '}}}',
     [codex]: '\uFEFF["mcp_servers"."dsh-any-agent"]\r\ncommand = ' + previousNode + ' # retain\r\nargs = ' + previousArgs +

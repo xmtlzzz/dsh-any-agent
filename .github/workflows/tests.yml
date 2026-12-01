@@ -9,7 +9,7 @@ name: tests
 #     line-decoder      UTF-8 chunk boundaries          7 checks
 #     progress          MCP progress notifications     18 checks
 #     guards            env-var edge cases            46 checks
-#     dsh-locate        DSH auto-discovery (asar)     36 checks
+#     dsh-locate        DSH auto-discovery (asar)     35 checks
 #     prune             sentinel retention            11 checks
 #     approval-details  credential redaction          47 checks
 #     failure-terminal  terminal state on failure     13 checks
