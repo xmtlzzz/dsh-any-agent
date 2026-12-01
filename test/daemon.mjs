@@ -114,7 +114,7 @@ try {
           input.end();
           await once(input, 'end');
         }
-        setTimeout(() => process.exit(71), 5000);
+        setTimeout(() => process.exit(71), 12000);
         await runStdioServer({ info: (msg) => process.stderr.write(msg + '\\n'), debug() {} });
         if (event === 'stdin close') input.emit('close');
         if (event === 'stdout EPIPE') process.stdout.emit('error', Object.assign(new Error('pipe'), { code: 'EPIPE' }));

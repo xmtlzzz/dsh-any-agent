@@ -406,7 +406,10 @@ try {
       writeEvents('c-sse', [ev('c-sse', 'run.start', { run: 'r-sse', client: 'zed' })]);
       await new Promise((r) => setTimeout(r, 300));
       check('requesting a snapshot polls once without starting idle polling', () => polls.mock.callCount() === 1);
+      let sseClosed;
+      dash.server.once('request', (_req, res) => { sseClosed = once(res, 'close', { signal: AbortSignal.timeout(5000) }); });
       const sse = await httpGet(p, '/events?t=test-token-123', { sse: true });
+      await sseClosed;
       check('SSE 推送包含新会话', () => sse.status === 200 && sse.headers['content-type'].startsWith('text/event-stream') && sse.body.includes('r-sse'));
       const streams = [];
       let firstResponse;
