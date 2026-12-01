@@ -139,8 +139,10 @@ A tree — client → conversation → run → tool calls / approvals — with p
 
 - A **separate process**, so option A's port and lifetime problems do not apply.
 - Binds `127.0.0.1` on a random port; a one-time token is generated at start and put in the printed URL; the `Host` header is checked against DNS rebinding; GET only; a strict CSP.
-- One inline static HTML file, no CDN; data over SSE. The dashboard polls files while SSE clients are connected. With no subscribers, it reads on the next snapshot request or first connection. It accepts up to 32 streams and drops stalled clients with over 2 MiB queued. The CSP allows the inline script by its SHA-256 hash.
+- The self-contained page receives snapshots over SSE. While subscribed, the server polls the files and checks writer liveness at least every five seconds. It publishes a new snapshot when the content changes. With no subscribers, the next snapshot request or connection triggers a read. Up to 32 streams can subscribe. A stream with over 2 MiB queued is dropped. The CSP authorizes each inline script by its SHA-256 hash.
 - Layout: conversations grouped by client on the left; the run timeline in the middle, with a timing bar per tool call and long runs scrolling inside their card; an inspector on the right (overview, token usage, tools, files read/written, approvals).
+- Select a status count or search for a command, prompt, or error to narrow the conversation list. In the timeline, expand a tool or approval to inspect and copy its recorded preview and metadata. Tool and file rows filter the timeline. A token bar jumps to its run.
+- Pause updates with `p`. Selecting text also holds incoming changes until the selection clears. A dot marks a waiting snapshot. Use `/` to search, `Escape` to clear, and `j` / `k` to move between visible conversations. The page follows the system theme until you choose light or dark. A connection banner offers manual reconnection.
 
 ### 7.3 Language
 

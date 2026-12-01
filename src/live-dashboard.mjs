@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HTML_FILE = join(HERE, 'live-dashboard.html');
-/** 没有新事件时也定期推一次（刷新"写者是否还活着"与相对时间）。 */
+/** Recheck writer liveness even when the event files haven't changed. */
 const IDLE_PUSH_MS = 5000;
 const KEEPALIVE_MS = 15000;
 
@@ -58,6 +58,7 @@ export async function startDashboard({ tail, port = 0, pollMs = 500, token = ran
   const headers = securityHeaders(page);
   const clients = new Set();
   let snapshot = '';
+  let snapshotTime;
 
   const send = (res, frame) => {
     try {
@@ -78,12 +79,15 @@ export async function startDashboard({ tail, port = 0, pollMs = 500, token = ran
     } catch {
       changed = false;
     }
-    const push = changed || Date.now() - lastPush >= IDLE_PUSH_MS;
-    if (push || force) snapshot = JSON.stringify(tail.view());
-    if (push) {
-      for (const res of clients) send(res, `data: ${snapshot}\n\n`);
-      lastPush = Date.now();
-    }
+    if (!force && !changed && Date.now() - lastPush < IDLE_PUSH_MS) return;
+    const latest = tail.view();
+    lastPush = Date.now();
+    // generated_at dates the published snapshot. A liveness check alone mustn't change its identity.
+    const next = JSON.stringify({ ...latest, generated_at: snapshotTime ?? latest.generated_at });
+    if (next === snapshot) return;
+    snapshotTime = latest.generated_at;
+    snapshot = JSON.stringify(latest);
+    for (const res of clients) send(res, `data: ${snapshot}\n\n`);
   };
   const pollTimer = setInterval(() => {
     if (clients.size) refresh();
@@ -138,7 +142,7 @@ export async function startDashboard({ tail, port = 0, pollMs = 500, token = ran
         res.end('too many event streams');
         return;
       }
-      if (!clients.size) refresh(true);
+      refresh(true);
       const disconnect = () => clients.delete(res);
       res.on('error', disconnect);
       res.once('close', disconnect);

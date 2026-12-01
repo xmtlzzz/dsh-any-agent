@@ -5,6 +5,8 @@ import fs, { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFi
 import { syncBuiltinESMExports } from 'node:module';
 import { createHash } from 'node:crypto';
 import { mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { request } from 'node:http';
@@ -26,15 +28,20 @@ const { startDashboard } = await import('../src/live-dashboard.mjs');
 let passed = 0;
 let failed = 0;
 function check(name, fn) {
-  try {
-    const ok = fn();
+  const pass = (ok) => {
     if (ok === false) throw new Error('断言为 false');
     passed += 1;
     console.log(`  ✓ ${name}`);
-  } catch (e) {
+  };
+  const fail = (e) => {
     failed += 1;
-    console.log(`  ✗ ${name}\n      ${e.message}`);
-  }
+    console.log(`  ✗ ${name}\n      ${e.stack ?? e.message}`);
+  };
+  try {
+    const result = fn();
+    if (result instanceof Promise) return result.then(pass).catch(fail);
+    pass(result);
+  } catch (e) { fail(e); }
 }
 
 const ALIVE_W = `${process.pid}:aaaa`;
@@ -67,6 +74,267 @@ function httpGet(port, path, { host = `127.0.0.1:${port}`, method = 'GET', sse =
     req.on('error', (e) => (sse ? resolve({ status: 0, body: '' }) : reject(e)));
     req.end();
   });
+}
+
+// Exercise the shipped scripts through their UI events, without a browser installation or a socket.
+function dashboardPage(html) {
+  const handlers = new WeakMap();
+  class Element {
+    children = [];
+    dataset = {};
+    style = {};
+    attrs = {};
+    className = '';
+    value = '';
+    scrollTop = 0;
+    constructor(tag) { this.tag = tag; }
+    get textContent() { return this.children.map(n => n.textContent ?? n).join(''); }
+    set textContent(value) { this.children = [String(value)]; }
+    get elements() { return this.children.filter(n => n instanceof Element); }
+    get firstElementChild() { return this.elements[0]; }
+    get lastElementChild() { return this.elements.at(-1); }
+    get childElementCount() { return this.elements.length; }
+    get nextElementSibling() { const list = this.parentElement.elements; return list[list.indexOf(this) + 1]; }
+    append(...nodes) {
+      for (const n of nodes) if (n instanceof Element) n.parentElement = this;
+      this.children.push(...nodes);
+    }
+    replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+    after(node) {
+      node.parentElement = this.parentElement;
+      const list = this.parentElement.children;
+      list.splice(list.indexOf(this) + 1, 0, node);
+    }
+    remove() { const p = this.parentElement; p.children.splice(p.children.indexOf(this), 1); }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    toggleAttribute(k, value) { this[k] = value; }
+    get classList() {
+      const names = new Set(this.className.split(' '));
+      const toggle = (k, on) => { if (on) names.add(k); else names.delete(k); this.className = [...names].join(' '); };
+      return { contains: k => names.has(k), add: k => toggle(k, true), remove: k => toggle(k, false), toggle };
+    }
+    contains(node) { return this === node || this.elements.some(n => n.contains(node)); }
+    *walk() { for (const n of this.elements) { yield n; yield* n.walk(); } }
+    matches(selector) {
+      if (selector.startsWith('.')) return selector.slice(1).split('.').every(k => this.classList.contains(k));
+      const attr = /^\[data-([\w-]+)(?:="(.*)")?\]$/.exec(selector);
+      if (attr) {
+        const value = this.dataset[attr[1].replace(/-(\w)/g, (_, c) => c.toUpperCase())];
+        return value != null && (attr[2] == null || attr[2] === value);
+      }
+      return selector.split(', ').includes(this.tag);
+    }
+    querySelectorAll(selector) { return [...this.walk()].filter(n => n.matches(selector)); }
+    querySelector(selector) { return this.querySelectorAll(selector)[0]; }
+    addEventListener(type, fn) {
+      if (!handlers.has(this)) handlers.set(this, {});
+      (handlers.get(this)[type] ??= []).push(fn);
+    }
+    async fire(type, target = this, extra = {}) {
+      let stopped = false;
+      const e = { target, preventDefault() {}, stopPropagation() { stopped = true; }, ...extra };
+      for (let n = this; n; n = n.parentElement) {
+        for (const fn of handlers.get(n)?.[type] || []) await fn(e);
+        if (stopped) break;
+      }
+    }
+    focus() { doc.activeElement = this; }
+    blur() { doc.activeElement = doc.body; }
+    select() { this.focus(); }
+    scrollIntoView(opts) { this.scrolled = opts; }
+  }
+  const doc = new Element('document');
+  doc.documentElement = new Element('html');
+  doc.body = new Element('body');
+  doc.append(doc.documentElement);
+  doc.documentElement.append(doc.body);
+  doc.body.focus();
+  for (const [, tag, id] of html.split('<body>')[1].split('<script>')[0].matchAll(/<(\w+)\b[^>]*\bid="([^"]+)"/g)) {
+    const el = new Element(tag);
+    el.id = id;
+    doc.body.append(el);
+  }
+  doc.getElementById = id => [...doc.walk()].find(n => n.id === id);
+  doc.createElement = tag => new Element(tag);
+  doc.createElementNS = (_, tag) => new Element(tag);
+  doc.createTextNode = String;
+  const page = {
+    doc, sources: [], time: Date.now(), selection: null, copied: [], timers: new Map(),
+    storage: new Map([['dsh-live-theme', 'dark']]),
+  };
+  const media = new Element('media');
+  const scope = {
+    document: doc, URLSearchParams, location: { search: '?t=test&lang=en' },
+    navigator: { clipboard: { writeText: async v => page.copied.push(v) } },
+    window: { getSelection: () => page.selection, scrollTo() {}, addEventListener() {} },
+    localStorage: { getItem: k => page.storage.get(k), setItem: (k, v) => page.storage.set(k, v) },
+    CSS: { escape: String }, matchMedia: () => media,
+    Date: class extends Date { static now() { return page.time; } },
+    EventSource: class { static CLOSED = 2; constructor(url) { this.url = url; page.sources.push(this); } close() { this.closed = true; } },
+    setInterval: (fn, ms) => page.timers.set(ms, fn), setTimeout() {},
+  };
+  for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInNewContext(script, scope);
+  return Object.assign(page, { scope, id: doc.getElementById, find: k => [...doc.walk()].find(n => n.dataset.focusKey === k) });
+}
+
+async function exerciseDashboard(html) {
+  const page = dashboardPage(html);
+  const { doc, id, find } = page;
+  const click = node => node.fire('click');
+  const key = (key, target = doc.body) => target.fire('keydown', target, { key });
+  const state = new LiveState();
+  const conv = 'abcdef123456';
+  const run = 'run-one';
+  const preview = '/work/code/a.js · <img src=x>';
+  const stamp = delta => new Date(page.time + delta).toISOString();
+  const event = (type, fields) => state.apply(ev(conv, type, { run, ...fields }));
+  event('run.start', { client: 'old-client', cwd: '/work', prompt_preview: 'needle prompt', ts: stamp(-18000) });
+  event('tool', { tool_call_id: 'bad', name: 'read', title: 'read source', input_preview: preview, status: 'failed', elapsed_ms: 0, ts: stamp(-11000) });
+  event('run.end', { status: 'error', error: 'needle error', stop_reason: 'max_tokens' });
+  event('run.start', { run: 'active', client: 'client', ts: stamp(-10000) });
+  event('tool', { run: 'active', name: 'exec', tool_call_id: 'cmd', input_preview: 'ls', status: 'in_progress', ts: stamp(-5000) });
+  event('approval', { run: 'active', approval_id: 'decided', mode: 'ask', escalation: 'write', command_preview: 'ls' });
+  event('approval.decided', { approval_id: 'decided', decision: 'allow', effective: 'selected', by: 'turn_end' });
+  event('approval', { run: 'active', approval_id: 'waiting', mode: 'ask' });
+  event('interject', { run: 'active', mode: 'queue' });
+  event('usage', { tokens: { input: 12345, output: 12 } });
+  event('run.queued', { run: 'queued' });
+  state.apply(ev('idle-conv', 'conv.open', { title_hint: 'Idle' }));
+  const view = state.view({ alive: () => true });
+  const c = view.groups.flatMap(g => g.conversations).find(c => c.id === conv);
+  const source = page.sources[0];
+  const send = () => source.onmessage({ data: JSON.stringify(view) });
+  const title = () => doc.querySelector('h1');
+  const span = text => doc.querySelectorAll('.span').find(n => n.textContent.includes(text));
+  send();
+  const original = title();
+  send();
+  assert.equal(title(), original, 'an identical SSE frame preserves DOM identity');
+  assert.equal(doc.title, '(1 awaiting · 1 running) DSH Live');
+  const clock = doc.querySelector('[data-live-start]');
+  const bar = doc.querySelector('[data-track-run]').firstElementChild;
+  const width = bar.style.width;
+  page.time += 5000;
+  page.timers.get(5000)();
+  assert.equal(clock.textContent, '15s');
+  assert.notEqual(bar.style.width, width);
+  assert.equal(title(), original);
+  await key('p');
+  page.time += 5000;
+  page.timers.get(5000)();
+  assert.equal(clock.textContent, '15s', 'pause freezes elapsed time');
+  c.title = 'While paused'; send();
+  c.title = 'Latest'; send();
+  assert.equal(title(), original);
+  assert.equal(id('pending-dot').hidden, false);
+  page.selection = { type: 'Range', anchorNode: null, focusNode: id('rail').firstElementChild, containsNode: () => false };
+  await click(id('pause-btn'));
+  assert.equal(title(), original, 'resuming respects a rail selection');
+  page.selection = null;
+  await doc.fire('selectionchange');
+  assert.equal(title().textContent, 'Latest');
+  assert.equal(id('pending-dot').hidden, true);
+  page.selection = { type: 'Range', anchorNode: title(), focusNode: null };
+  c.title = 'Selected'; send();
+  await doc.fire('pointerup');
+  assert.equal(title().textContent, 'Latest');
+  doc.hidden = true;
+  const hiddenClock = doc.querySelector('[data-live-start]');
+  const beforeHidden = hiddenClock.textContent;
+  page.time += 5000;
+  page.timers.get(5000)();
+  assert.equal(hiddenClock.textContent, beforeHidden, 'hidden tabs skip the clock tick');
+  page.selection = null;
+  await doc.fire('selectionchange');
+  c.title = 'Visible'; send();
+  doc.hidden = false;
+  await doc.fire('visibilitychange');
+  assert.equal(title().textContent, 'Visible');
+
+  await click(span('a.js'));
+  const drawer = () => doc.querySelector('.span-detail');
+  assert.equal(drawer().querySelector('pre').textContent, preview);
+  assert.equal(drawer().querySelector('img'), undefined);
+  assert.ok(drawer().textContent.includes('Elapsed (ms)0'));
+  await click(drawer().querySelector('pre'));
+  await click(drawer().querySelector('.copy'));
+  assert.equal(page.copied.at(-1), preview);
+  assert.match(id('live-announce').textContent, /Copied/);
+  c.title = 'New event'; send();
+  assert.equal(drawer().querySelector('pre').textContent, preview, 'expanded details survive a frame');
+  await click(span('turn end'));
+  assert.ok(doc.querySelectorAll('.span-detail').some(n => ['decided', 'allow', 'selected', 'turn end', 'ask', 'write'].every(v => n.textContent.includes(v))));
+  assert.ok(id('main').textContent.includes('allow (turn end)'));
+  const runToken = doc.querySelector('.tok-run');
+  assert.ok(runToken.title.includes((12345).toLocaleString()));
+  assert.ok(id('main').textContent.includes('old-client') && id('main').textContent.includes('token limit'));
+  await click(find('mono/copy/' + conv));
+  await click(find('mono path/copy/' + conv));
+  delete page.scope.navigator.clipboard;
+  doc.execCommand = cmd => { assert.equal(cmd, 'copy'); assert.equal(doc.activeElement.readOnly, true); page.copied.push(doc.activeElement.value); return true; };
+  await click(find('copy/' + conv + '/' + run));
+  assert.deepEqual(page.copied.slice(-3), [conv, '/work', run]);
+  assert.equal(find('toggle/' + conv + '/' + run).attrs['aria-expanded'], 'true');
+
+  for (const term of ['needle prompt', 'needle error', 'read', 'a.js', '/work', 'CLIENT', conv]) {
+    id('q').value = term;
+    await id('q').fire('input');
+    assert.equal(doc.querySelectorAll('.cv').length, 1, term);
+  }
+  await key('Escape', id('q'));
+  await key('/');
+  assert.equal(doc.activeElement, id('q'));
+  await key('p', id('q'));
+  assert.equal(id('pause-btn').attrs['aria-pressed'], 'false');
+  await key('Escape', id('q'));
+  for (const filter of ['running', 'queued', 'pending', 'escalations']) {
+    await click(find('stat/' + filter));
+    assert.equal(doc.querySelectorAll('.cv').length, 1, filter);
+    assert.equal(find('stat/' + filter).attrs['aria-pressed'], 'true');
+    await click(find('stat/' + filter));
+    assert.equal(doc.querySelectorAll('.cv').length, 2);
+  }
+  await key('j'); assert.equal(title().textContent, 'Idle');
+  await key('ArrowUp', doc.activeElement); assert.equal(title().textContent, c.title);
+  await click(find('issues'));
+  assert.equal(doc.querySelectorAll('.span').length, 3);
+  await click(find('tool/read'));
+  await click(find('file/code/a.js'));
+  assert.equal(doc.querySelectorAll('.span').length, 1);
+  assert.ok(find('clear/tool') && find('clear/file'));
+  await click(find('clear/tool')); await key('Escape');
+  assert.equal(doc.querySelectorAll('.span').length, 3);
+  await click(find('issues'));
+  await click(find('expand-all'));
+  assert.equal(doc.querySelectorAll('.collapsed').length, 3);
+  await click(find('spark/' + conv + '/' + run));
+  const jumped = id('turn/' + conv + '/' + run);
+  assert.ok(jumped.classList.contains('highlight') && !jumped.classList.contains('collapsed'));
+  assert.equal(jumped.scrolled.behavior, 'smooth');
+
+  const spans = id('turn/' + conv + '/active').querySelector('.spans');
+  spans.clientHeight = 60; spans.scrollHeight = 260; spans.scrollTop = 5;
+  for (const [i, row] of spans.querySelectorAll('.span').entries()) { row.offsetTop = i * 55; row.offsetHeight = 25; }
+  await spans.fire('scroll');
+  assert.equal(spans.parentElement.lastElementChild.textContent, '↓ 3 more');
+  assert.equal(doc.documentElement.dataset.theme, 'dark');
+  await click(id('theme-btn'));
+  assert.equal(page.storage.get('dsh-live-theme'), 'light');
+  await click(id('lang-btn'));
+  assert.equal(doc.title, '(1 待审批 · 1 运行中) DSH Live');
+  assert.ok(id('main').textContent.includes('allow（回合结束）'));
+  source.onerror();
+  assert.equal(id('banner').hidden, false);
+  await click(id('reconnect-btn'));
+  assert.equal(source.closed, true);
+  const replacement = page.sources[1];
+  replacement.onopen();
+  source.onerror();
+  assert.equal(id('banner').hidden, true);
+  replacement.readyState = 2; replacement.onerror();
+  assert.equal(id('banner-text').textContent, '连接已断开');
+  replacement.onmessage({ data: JSON.stringify({ totals: {}, groups: [] }) });
+  assert.equal(doc.title, 'DSH Live');
 }
 
 try {
@@ -375,25 +643,34 @@ try {
   {
     const tail = new LiveTail(liveDir);
     const polls = mock.method(tail, 'poll');
-    const scripts = ['console.log(1);', '\nconsole.log(2);\n'];
-    const html = '<title>t</title>' + scripts.map(body => '<script>' + body + '</script>').join('');
-    const dash = await startDashboard({ tail, token: 'test-token-123', pollMs: 40, html });
+    let writerAlive = true;
+    let generations = 0;
+    const viewTail = tail.view.bind(tail);
+    mock.method(tail, 'view', () => ({ ...viewTail({ alive: () => writerAlive }), generated_at: new Date(++generations * 1000).toISOString() }));
+    const timers = new Map();
+    const intervals = mock.method(globalThis, 'setInterval', (fn, ms) => { timers.set(ms, fn); return { unref() {} }; });
+    let dash;
+    try { dash = await startDashboard({ tail, token: 'test-token-123', pollMs: 40 }); }
+    finally { intervals.mock.restore(); }
+    const tick = timers.get(40);
     try {
       const p = dash.port;
-      check('只监听 127.0.0.1', () => dash.server.address().address === '127.0.0.1');
-      check('URL 带 token', () => dash.url === `http://127.0.0.1:${p}/?t=test-token-123`);
+      check('只监听 127.0.0.1，URL 带 token', () => dash.server.address().address === '127.0.0.1' && dash.url === `http://127.0.0.1:${p}/?t=test-token-123`);
       const okPage = await httpGet(p, '/?t=test-token-123');
-      check('带 token 能打开页面', () => okPage.status === 200 && okPage.body.includes('<title>t</title>'));
-      check('安全响应头齐全', () => okPage.headers['content-security-policy']?.includes("default-src 'none'") && okPage.headers['referrer-policy'] === 'no-referrer' && okPage.headers['x-frame-options'] === 'DENY');
+      check('authenticated page is self-contained and uses text-only event rendering', () => okPage.status === 200 &&
+        okPage.body.includes('<title>DSH Live</title>') && !/<[^>]+\son\w+\s*=|\.innerHTML\b|<script[^>]+\bsrc\s*=|<link[^>]+\bhref\s*=/i.test(okPage.body));
+      check('安全响应头齐全', () => okPage.headers['content-security-policy']?.includes("default-src 'none'") && okPage.headers['referrer-policy'] === 'no-referrer' && okPage.headers['x-frame-options'] === 'DENY' &&
+        okPage.headers['x-content-type-options'] === 'nosniff' && okPage.headers['cache-control'] === 'no-store');
       const csp = okPage.headers['content-security-policy'].split('; ').find(d => d.startsWith('script-src'));
-      check('CSP permits only the two inline script hashes', () => csp === 'script-src ' + scripts.map(body =>
+      const scripts = Array.from(okPage.body.replace(/\r\n?/g, '\n').matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi), ([, body]) => body);
+      check('CSP permits exactly the hashes of the shipped inline scripts', () => scripts.length > 0 && csp === 'script-src ' + scripts.map(body =>
         "'sha256-" + createHash('sha256').update(body).digest('base64') + "'").join(' '));
-      await new Promise(r => setTimeout(r, 120));
+      await check('shipped UI handles streamed updates, selection, drawers, filters, copy, shortcuts, theme and reconnect', () => exerciseDashboard(okPage.body));
+      tick();
       check('idle dashboard does not poll', () => polls.mock.callCount() === 0);
       const noTok = await httpGet(p, '/');
-      check('不带 token 的状态码是 403', () => noTok.status === 403);
       const wrongTok = await httpGet(p, '/api/view?t=test-token-124');
-      check('错误 token → 403', () => wrongTok.status === 403);
+      check('缺少或错误 token → 403', () => noTok.status === 403 && wrongTok.status === 403);
       const rebinding = await httpGet(p, '/?t=test-token-123', { host: `evil.example:${p}` });
       check('外部 Host 头（DNS rebinding）→ 421', () => rebinding.status === 421);
       const post = await httpGet(p, '/api/view?t=test-token-123', { method: 'POST' });
@@ -404,7 +681,7 @@ try {
       const view = JSON.parse(api.body);
       check('/api/view 返回调用链快照', () => api.status === 200 && view.groups.some((g) => g.client === 'cursor'));
       writeEvents('c-sse', [ev('c-sse', 'run.start', { run: 'r-sse', client: 'zed' })]);
-      await new Promise((r) => setTimeout(r, 300));
+      tick();
       check('requesting a snapshot polls once without starting idle polling', () => polls.mock.callCount() === 1);
       let sseClosed;
       dash.server.once('request', (_req, res) => { sseClosed = once(res, 'close', { signal: AbortSignal.timeout(5000) }); });
@@ -426,9 +703,47 @@ try {
         const busy = await httpGet(p, '/events?t=test-token-123', { sse: true });
         check('32 concurrent SSE clients are accepted and the next receives 503', () =>
           streams.every(stream => stream.statusCode === 200) && busy.status === 503);
+        await check('forced, changed and idle polls send distinct private snapshots; heartbeats stay separate', async () => {
+          const writes = mock.method(firstResponse, 'write');
+          writeEvents('c-sse', [ev('c-sse', 'tool', { run: 'r-sse', tool_call_id: 'fresh-tool', name: 'read', reasoning: 'private-test-fixture' })]);
+          const latest = await httpGet(p, '/api/view?t=test-token-123');
+          const repeated = await httpGet(p, '/api/view?t=test-token-123');
+          assert.ok(latest.body.includes('fresh-tool') && !latest.body.includes('private-test-fixture'));
+          assert.equal(repeated.body, latest.body);
+          assert.deepEqual(writes.mock.calls.map(c => c.arguments[0]), ['data: ' + latest.body + '\n\n']);
+          writes.mock.resetCalls();
+          const unchanged = mock.method(tail, 'poll', () => true);
+          try { tick(); } finally { unchanged.mock.restore(); }
+          assert.equal(writes.mock.callCount(), 0, 'changed files can still produce identical views');
+          const generation = generations;
+          let time = Date.now() + 5000;
+          const clock = mock.method(Date, 'now', () => time);
+          try {
+            tick(); tick();
+            assert.equal(generations, generation + 1, 'one idle check per interval');
+            assert.equal(writes.mock.callCount(), 0);
+            writerAlive = false;
+            time += 5000;
+            tick(); tick();
+            assert.equal(writes.mock.callCount(), 1);
+            const frame = writes.mock.calls[0].arguments[0];
+            const snapshot = JSON.parse(frame.slice(6));
+            assert.equal(snapshot.totals.running, 0);
+            assert.ok(snapshot.groups.some(g => g.conversations.some(c => c.runs.some(r => r.status === 'interrupted'))));
+            time += 5000;
+            tick();
+            timers.get(15000)();
+            assert.deepEqual(writes.mock.calls.map(c => c.arguments[0]), [frame, ': keepalive\n\n']);
+          } finally {
+            writerAlive = true;
+            clock.mock.restore();
+            writes.mock.restore();
+          }
+        });
         const closed = once(firstResponse, 'close', { signal: AbortSignal.timeout(5000) });
         Object.defineProperty(firstResponse, 'writableLength', { value: 2 * 1024 * 1024 + 1 });
         writeEvents('c-sse', [ev('c-sse', 'run.end', { run: 'r-sse', status: 'done' })]);
+        tick();
         await closed;
         const freed = await httpGet(p, '/events?t=test-token-123', { sse: true });
         check('a stalled stream is dropped and frees a slot', () => freed.status === 200);
