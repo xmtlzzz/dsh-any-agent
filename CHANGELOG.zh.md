@@ -12,6 +12,12 @@
 
 ## [Unreleased]
 
+## [0.8.5] — 2026-12-01
+
+- 实时看板服务端对无变化的 SSE 快照去重，同时保留每 5 秒的写者存活探测并在发布快照上保留 `generated_at`。
+- 升级只读实时看板页面：新增不打断选区与焦点的刷新机制（支持 `p` 暂停/恢复、拖选文字时自动暂存更新、轻量原地刷新相对时间与运行耗时、后台标签页暂停刷新）；支持点击工具/审批行原地展开自动换行详情抽屉并一键复制 `conversation_id`、`cwd`、`run_id` 与命令预览；接通暗/亮主题切换并持久化偏好。
+- 新增顶栏状态计数点击筛选、覆盖提示词/报错/工具调用的搜索、调用链全部展开/折叠与「仅失败与审批」开关、右栏工具分布/涉及文件反向筛选与 Token 柱状图定位回合、键盘快捷键（`/`、`Escape`、`j`/`k`、`p`）、`stop_reason` 与跨客户端徽标、动态标签页标题提醒、断线手动重连提示栏、细滚动条、精确隐藏行数测算以及中英文标点与枚举全面对齐。
+
 ## [0.8.4] — 2026-11-30
 
 - ACP 与 MCP 传输缓冲区设有上限，同一会话的并发恢复合并为一次。隔离与标记清理保留归属证据，后台插话返回回执，工作树操作校验目标，MCP 工具说明与实际行为对齐。
@@ -1326,7 +1332,8 @@
 - DSH profile 故意仍然叫 `dsh-mcp`，`DSH_MCP_*` 环境变量和 `# dsh-mcp:managed` 标记行也一样。这些都是已经落盘的
   标识符：改名会让现有的 profile、会话和客户端配置失联。产品名变了，磁盘上的契约没变。见 README 的常见问题。
 
-[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.4...HEAD
+[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.5...HEAD
+[0.8.5]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.1...v0.8.2
