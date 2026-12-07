@@ -218,7 +218,7 @@ export const TOOL_DEFS = [
     description:
       '列出会话及其运行状态，用来掌控多个会话实例。' +
       'state: running（正在跑回合）/ idle（进程活着但空闲）/ detached（进程没开，可 resume 复活）。' +
-      'running 的会话会带上已跑时长、当前正在执行的工具、本轮已产出字数。' +
+      'running 的会话会带上已跑时长、当前工具、本轮已产出字数，并提示待决审批、慢工具或长时间无进展。' +
       '数据来自两路合并：本服务持有的 + DSH 磁盘上尚未打开的（DSH 的 session/list 会排除已打开的会话）。' +
       '想只看正在跑的，传 only_running=true；想看某个会话当前吐出的内容，接着用 dsh_read。',
     inputSchema: S({
@@ -262,10 +262,15 @@ export const TOOL_DEFS = [
         conversation_id: { type: 'string' },
         run: {
           type: ['object', 'null'],
-          properties: { run_id: { type: 'string' }, status: { type: 'string' }, result: { type: ['object', 'null'] }, result_available: { type: 'boolean' } },
+          properties: {
+            run_id: { type: 'string' }, status: { type: 'string' }, turn: { type: ['integer', 'null'] },
+            result: { type: ['object', 'null'] }, result_available: { type: 'boolean' },
+          },
           required: ['run_id', 'status', 'result'],
         },
         sentinel_file: { type: 'string' },
+        waited_ms: { type: 'integer' },
+        wait_reason: { type: 'string', enum: ['completed', 'approval_pending', 'timeout', 'aborted'] },
       },
       ['conversation_id', 'run'],
     ),
@@ -284,6 +289,10 @@ export const TOOL_DEFS = [
           type: 'string',
           maxLength: 128,
           description: '按调用方幂等键取 run（与 run_id 二选一）。在哨兵保留期内支持跨重启查询。',
+        },
+        wait_ms: {
+          type: 'number',
+          description: '等待运行中或排队回合的最长时间（0–120000 毫秒，默认 0）。回合结束或出现待决审批时提前返回，并附上 waited_ms 和 wait_reason。',
         },
         max_chars: {
           type: 'number',
@@ -454,6 +463,9 @@ export const TOOL_DEFS = [
         busy: { type: 'boolean' },
         turns: { type: 'number' },
         pending_approvals: { type: 'array', items: { type: 'string' } },
+        pending_approval_count: { type: 'integer' },
+        tool_elapsed_ms: { type: ['number', 'null'] },
+        attention: { type: ['object', 'null'] },
         run: { type: ['object', 'null'] },
         review: { type: ['object', 'null'] },
       },
@@ -462,7 +474,8 @@ export const TOOL_DEFS = [
     annotations: READ_ONLY,
     description:
       '单个会话的轻量快照：读本服务内存里的实时状态，不拉起 DSH 进程。返回 state（running/idle/detached）、' +
-      '在跑时的当前工具与已产出字数、最近一次回合的 run_id/状态/审核状态、待决审批、队列长度，' +
+      '在跑时的当前工具与已产出字数、最近一次回合的 run_id/轮次/状态/审核状态、待决审批、队列长度，' +
+      '并提示待决审批、慢工具或长时间无进展，' +
       '以及写锁持有者 lock_holder（撞锁时据此决定用 dsh_takeover 还是让对方 dsh_release）。' +
       '要回合的完整结果用 dsh_get，看正在跑的输出用 dsh_read，看所有会话用 dsh_list。',
     inputSchema: S({ conversation_id: CONV_ID }, ['conversation_id']),

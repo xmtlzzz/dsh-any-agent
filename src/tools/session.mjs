@@ -9,6 +9,21 @@ import { listOrphans } from '../locks.mjs';
 import { runDoctor } from '../doctor.mjs';
 import { latestRun } from './inspect.mjs';
 
+function attentionText(attention) {
+  if (attention?.kind === 'approval_pending') {
+    return L(`⚠️待决审批=${attention.count}`, `⚠️pending approvals=${attention.count}`);
+  }
+  if (attention?.kind === 'slow_tool') {
+    const secs = Math.round(attention.elapsed_ms / 1000);
+    return L(`⚠️慢工具=${attention.tool} (${secs}s)`, `⚠️slow tool=${attention.tool} (${secs}s)`);
+  }
+  if (attention?.kind === 'stalled') {
+    const secs = Math.round(attention.since_progress_ms / 1000);
+    return L(`⚠️无进展=${secs}s`, `⚠️no progress=${secs}s`);
+  }
+  return null;
+}
+
 export function createSessionHandlers(hub, { projectDir = null } = {}) {
   return {
     async dsh_start(args, { signal = undefined, modern = undefined } = {}) {
@@ -149,6 +164,8 @@ export function createSessionHandlers(hub, { projectDir = null } = {}) {
         if (c.rss_mb != null) bits.push(`rss=${c.rss_mb}MB`);
         if (c.keep_alive) bits.push(L('保活', 'keep-alive'));
         if (c.queue_length) bits.push(L(`队列=${c.queue_length}`, `queue=${c.queue_length}`));
+        const warning = attentionText(c.attention);
+        if (warning) bits.push(warning);
         return `- ${bits.join(' | ')}`;
       };
       const probe = hub.lastProbe ?? { ok: null, error: null, cached: false };
@@ -289,7 +306,9 @@ export function createSessionHandlers(hub, { projectDir = null } = {}) {
             (review.status === 'pending' ? L('（待提交）', ' (not submitted yet)') : ''),
         );
       }
-      bits.push(L(`待决审批=${snap.pending_approvals.length}`, `pending approvals=${snap.pending_approvals.length}`));
+      const warning = attentionText(snap.attention);
+      if (snap.attention?.kind !== 'approval_pending') bits.push(L('待决审批=0', 'pending approvals=0'));
+      if (warning) bits.push(warning);
       if (snap.rss_mb != null) bits.push(`rss=${snap.rss_mb}MB`);
       if (snap.keep_alive) bits.push(L('保活=是', 'keep-alive=yes'));
       if (snap.queue_length) bits.push(L(`队列=${snap.queue_length}`, `queue=${snap.queue_length}`));
@@ -328,10 +347,13 @@ export function createSessionHandlers(hub, { projectDir = null } = {}) {
           alive: snap.alive,
           busy: snap.busy,
           current_tool: snap.current_tool,
+          tool_elapsed_ms: snap.tool_elapsed_ms,
           out_chars: snap.out_chars,
           running_ms: snap.running_ms,
           since_progress_ms: snap.since_progress_ms,
           pending_approvals: snap.pending_approvals,
+          pending_approval_count: snap.pending_approval_count,
+          attention: snap.attention,
           pending_approval_details: snap.pending_approval_details,
           turns: snap.turns,
           rss_mb: snap.rss_mb,
@@ -347,6 +369,7 @@ export function createSessionHandlers(hub, { projectDir = null } = {}) {
             ? {
                 run_id: run.run_id,
                 status: run.status,
+                turn: Number.isInteger(run.turn) ? run.turn : null,
                 elapsed_ms: run.elapsed_ms,
                 stop_reason: run.result?.stop_reason ?? null,
                 error: run.result?.error ?? run.error ?? null,

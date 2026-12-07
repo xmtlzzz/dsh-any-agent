@@ -92,6 +92,7 @@ export async function handlePermissionRequest(conv, ctx, params) {
         resolve(outcome);
       },
     });
+    conv.notifyRunWaiters({ kind: 'approval_pending', run_id: runId, approval_id: approvalId });
     if (runId) hub.setRunApprovalPending?.(conv.id, runId, true);
   }).finally(() => {
     if (runId && ![...conv.pendingApprovals.values()].some((p) => p.runId === runId)) {

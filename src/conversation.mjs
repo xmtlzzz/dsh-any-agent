@@ -31,6 +31,7 @@ import { cancelUnstartedRun, formatReasoning, runTurn } from './conversation/tur
 export { formatReasoning };
 
 const now = () => Date.now();
+const ATTENTION_THRESHOLD_MS = 60_000;
 
 export class Conversation {
   #lastChildStartedAt = null;
@@ -75,6 +76,7 @@ export class Conversation {
     this.currentRun = null;
     this.collector = null;
     this.idleWaiters = [];
+    this.runWaiters = new Set();
 
     this.outBuf = new OutBuffer();
     this.turnOutChars = 0;
@@ -82,6 +84,8 @@ export class Conversation {
     this.turnStartedAt = 0;
     this.lastProgressAt = 0;
     this.currentTool = null;
+    this.currentToolId = null;
+    this.currentToolStartedAt = 0;
 
     this.ledger = new RunLedger();
     this.draining = false;
@@ -155,6 +159,21 @@ export class Conversation {
     const holder = this.proc?.alive
       ? { kind: 'self', reason: L('本进程持有该会话的写锁', 'This server holds the write lock for this conversation') }
       : classifyHolder(this.id, { knownChildPid: this.lastChildPid });
+    const t = now();
+    const toolElapsed = this.busy && this.currentTool && this.currentToolStartedAt
+      ? Math.max(0, t - this.currentToolStartedAt)
+      : null;
+    const sinceProgress = this.busy && this.lastProgressAt ? t - this.lastProgressAt : null;
+    let attention = null;
+    if (this.pendingApprovals.size) {
+      let oldest = t;
+      for (const { createdAt } of this.pendingApprovals.values()) oldest = Math.min(oldest, createdAt);
+      attention = { kind: 'approval_pending', count: this.pendingApprovals.size, wait_ms: t - oldest };
+    } else if (toolElapsed !== null && toolElapsed >= ATTENTION_THRESHOLD_MS) {
+      attention = { kind: 'slow_tool', tool: this.currentTool, elapsed_ms: toolElapsed };
+    } else if (sinceProgress !== null && sinceProgress >= ATTENTION_THRESHOLD_MS) {
+      attention = { kind: 'stalled', since_progress_ms: sinceProgress };
+    }
     return {
       conversation_id: this.id,
       title: nativeTitle ?? this.titleHint ?? null,
@@ -171,9 +190,10 @@ export class Conversation {
       rss_mb: rssMb(this.proc?.pid),
       state: this.state(),
       current_tool: this.currentTool,
+      tool_elapsed_ms: toolElapsed,
       out_chars: this.turnOutChars,
-      running_ms: this.busy && this.turnStartedAt ? now() - this.turnStartedAt : 0,
-      since_progress_ms: this.busy && this.lastProgressAt ? now() - this.lastProgressAt : null,
+      running_ms: this.busy && this.turnStartedAt ? t - this.turnStartedAt : 0,
+      since_progress_ms: sinceProgress,
       turns: this.turnCount,
       created_at: new Date(this.createdAt).toISOString(),
       last_used_at: new Date(this.lastUsedAt).toISOString(),
@@ -187,6 +207,8 @@ export class Conversation {
       usage: meta?.usage?.totals ?? null,
       context_pressure: meta?.pressure ?? null,
       pending_approvals: [...this.pendingApprovals.keys()],
+      pending_approval_count: this.pendingApprovals.size,
+      attention,
       queue_length: this.queue?.length ?? 0,
       queue: this.queueList(),
       pending_approval_details: [...this.pendingApprovals].map(([approvalId, pending]) => ({
@@ -243,7 +265,19 @@ export class Conversation {
         c.tools.set(id, merged);
         if (c.answer) c.answerBreak = true;
         const label = merged.name ?? merged.title ?? id;
-        this.currentTool = merged.status === 'completed' || merged.status === 'failed' ? null : label;
+        if (merged.status === 'completed' || merged.status === 'failed') {
+          if (this.currentToolId === id) {
+            this.currentTool = null;
+            this.currentToolId = null;
+            this.currentToolStartedAt = 0;
+          }
+        } else {
+          if (this.currentToolId !== id) {
+            this.currentToolId = id;
+            this.currentToolStartedAt = now();
+          }
+          this.currentTool = label;
+        }
         const tag = merged.status ? ` [${merged.status}]` : '';
         if (u.title !== undefined || u.status !== undefined || u.name !== undefined) {
           this.pushOut('tool', `${label}${tag}`, { tool_call_id: id });
@@ -394,6 +428,43 @@ export class Conversation {
 
   pendingReviewTicket(runId) { return pendingReviewTicketFlow(this, runId); }
   submitReview(runId, opts) { return submitReviewFlow(this, this.#ctx(), runId, opts); }
+
+  notifyRunWaiters(event) {
+    for (const waiter of this.runWaiters) {
+      try { waiter(event); } catch {}
+    }
+  }
+
+  /**
+   * @param {string} runId
+   * @param {{waitMs: number, signal?: AbortSignal, pollStored?: () => 'completed'|'approval_pending'|null}} options
+   * @returns {Promise<'completed'|'approval_pending'|'timeout'|'aborted'>}
+   */
+  waitForRun(runId, { waitMs, signal, pollStored }) {
+    if (signal?.aborted) return Promise.resolve('aborted');
+    const initial = pollStored?.();
+    if (initial) return Promise.resolve(initial);
+    return new Promise((resolve) => {
+      const done = (reason) => {
+        clearTimeout(timer);
+        clearInterval(pollTimer);
+        signal?.removeEventListener('abort', abort);
+        this.runWaiters.delete(onEvent);
+        resolve(reason);
+      };
+      const onEvent = (event) => {
+        if (event.run_id === runId) done(event.kind === 'run_settled' ? 'completed' : 'approval_pending');
+      };
+      const abort = () => done('aborted');
+      const timer = setTimeout(() => done(pollStored?.() ?? 'timeout'), waitMs);
+      const pollTimer = pollStored ? setInterval(() => {
+        const reason = pollStored();
+        if (reason) done(reason);
+      }, 200) : null;
+      this.runWaiters.add(onEvent);
+      signal?.addEventListener('abort', abort, { once: true });
+    });
+  }
 
   async waitIdle(timeoutMs = 30 * 60 * 1000, signal) {
     if (signal?.aborted) return false;

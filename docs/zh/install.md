@@ -43,7 +43,7 @@ dsh --profile dsh-mcp --from-default-profile acp
 
 ### 2. 注册 MCP 服务
 
-执行[快速开始](../../README.zh.md#快速开始)中的三条命令，再重新连接客户端。需要手工配置时，可展开下方的客户端示例。
+执行[快速开始](../../README.zh.md#快速开始)中的三条命令，再重新连接客户端（`setup`、`restore`、`workspaces` 和 `doctor` 也可直接以 `dsh-any-agent setup`、`dsh-any-agent restore`、`dsh-any-agent workspaces`、`dsh-any-agent doctor` 形式调用）。需要手工配置时，可展开下方的客户端示例。
 
 `setup` 会找出你机器上的 MCP 客户端 —— **Claude Code、Claude Desktop、Codex、Cursor、Windsurf、Zed、Gemini CLI、Antigravity、opencode、VS Code** —— 逐个写进去，没装的跳过。它的安全性是结构性保证的：
 
@@ -282,8 +282,9 @@ tool_timeout_sec = 120.0
 
 ### 3. 自检
 
-1. 在客户端重新连接 MCP 服务，调用 `dsh_doctor`。能拿到结果就说明 MCP 已连通。看 `dsh_bin` 和 `dsh_runtime` 确认选中的 DSH 及其运行时，再看 `profile` 确认路由配置。这一步不会请求模型。
-2. 如果也想验证模型，在客户端打开一个空目录，发送下面这段话。它会发起一次短的 DSH 模型请求。回合结束并返回 `OK`，就说明能派活并拿到结果。
+1. 可以先在终端直接运行 `dsh-any-agent doctor`（支持 `--json` 与 `--lang zh|en`）检查 DSH 安装、运行时、profile 与常驻进程状态，无需先打开 MCP 客户端。
+2. 在客户端重新连接 MCP 服务，调用 `dsh_doctor`。能拿到结果就说明 MCP 已连通。看 `dsh_bin` 和 `dsh_runtime` 确认选中的 DSH 及其运行时，再看 `profile` 确认路由配置。这一步不会请求模型。
+3. 如果也想验证模型，在客户端打开一个空目录，发送下面这段话。它会发起一次短的 DSH 模型请求。回合结束并返回 `OK`，就说明能派活并拿到结果。
 
 > 用 `dsh_start` 建一个 `read-only` 会话，把当前项目目录的绝对路径传给 `cwd`。调用 `dsh_send`，设置 `wait=true` 和 `client_run_id="install-check"`，提示词用「只回复 OK，不要调用工具」。把结果、`conversation_id` 和 `run_id` 给我。
 

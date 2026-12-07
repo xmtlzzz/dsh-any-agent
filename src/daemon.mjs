@@ -34,7 +34,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { DAEMON_IDLE_MS, STATE_FILE, TEAM_SETTINGS_FILE } from './config.mjs';
+import { DAEMON_IDLE_MS, DEFAULT_PERMISSION, resolveTeamProfile, STATE_FILE, TEAM_SETTINGS_FILE } from './config.mjs';
 import { SERVER_VERSION } from './mcp.mjs';
 import { serveMcp, startHub, warmDshDiscovery } from './boot.mjs';
 
@@ -378,7 +378,8 @@ export async function runDaemon({ log }) {
     const started_at_ms = await readProcessStartTime(process.pid);
     /** @type {import('./types.mjs').DaemonInfo} */
     const info = { pid: process.pid, token, path: ep.path, version: SERVER_VERSION,
-      started_at: new Date().toISOString(), started_at_ms };
+      started_at: new Date().toISOString(), started_at_ms,
+      permission: DEFAULT_PERMISSION, profile: resolveTeamProfile().profile, log_file: ep.logFile };
     writeJsonAtomic(ep.infoFile, info, { mode: 0o600 });
     lastActive = Date.now();
     warmDshDiscovery();

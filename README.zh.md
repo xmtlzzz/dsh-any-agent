@@ -93,7 +93,7 @@ dsh-any-agent-setup
 dsh-any-agent-setup --yes
 ```
 
-第二条命令只预览，加 `--yes` 才会写入配置。重新连接客户端的 MCP 服务，按[安装自检](docs/zh/install.md#3-自检)确认能连通和取回结果。[先派活，回头验收](docs/zh/usage.md)展示了在项目里派活和收结果的完整流程。
+第二条命令只预览，加 `--yes` 才会写入配置（`setup`、`restore`、`workspaces` 与 `doctor` 也都可以直接作为 `dsh-any-agent <子命令>` 调用）。可在终端先运行 `dsh-any-agent doctor` 检查 DSH、profile 与路由，再重新连接客户端的 MCP 服务，按[安装自检](docs/zh/install.md#3-自检)确认能连通和取回结果。[先派活，回头验收](docs/zh/usage.md)展示了在项目里派活和收结果的完整流程。
 
 **只配置一个客户端。** 安装后，用下面两条命令替换上面的两条 setup 命令。第一条预览 Codex 的 MCP 配置变更，第二条写入配置。
 
@@ -139,19 +139,19 @@ dsh-any-agent-setup --only codex --yes
 |---|---|
 | `dsh_start` | 建会话：工作区、权限档、审批策略、**思考深度（默认 `max`）**、模型 |
 | `dsh_send` | 派任务。**默认 `wait=false`：立刻返回 `run_id` + `sentinel_file`**，回合在后台跑，跑完由哨兵文件通知你（推荐）。`wait=true` 才原地阻塞到回合结束；到期（`timeout_ms`，默认 0 = 一直等）**只会转后台，不取消回合、不丢结果** |
-| `dsh_list` | 所有会话及运行状态：`running` / `idle` / `detached`，已跑时长、当前工具、本轮输出。`only_running=true` 只看活动会话 |
+| `dsh_list` | 所有会话及运行状态：`running` / `idle` / `detached`，已跑时长、当前工具、本轮输出，以及待决审批、慢工具或长时间无进展提醒。`only_running=true` 只看活动会话 |
 | `dsh_read` | **游标式增量读**——看正在跑的会话此刻吐出了什么。cursor 是**修订号**：文本被追加过的条目会再次返回，按 `seq` 替换全文（不要重复累加） |
-| `dsh_get` | 会话详情和回合结果。传 `run_id` 或 `client_run_id` 查指定回合，只传会话 ID 查当前或最近已开始的回合。重启后可读回保留的磁盘结果和审核单 |
+| `dsh_get` | 会话详情和回合结果（含 `turn` 轮次）。传 `run_id` 或 `client_run_id` 查指定回合，只传会话 ID 查当前或最近已开始的回合。可选 `wait_ms`（0–120000）等待回合结束或出现待决审批时提前返回；重启后可读回保留的磁盘结果和审核单 |
 | `dsh_review` | **调用方审核**。对已完成的 run 提交 `pass` / `partial` / `fail`，可带理由与 findings。裁决写入 `<状态目录>/reviews/<conversation_id>/<run_id>.review.json`，并回写内存 run 与哨兵。默认 advisory：**不阻塞**下一次 `dsh_send` |
 | `dsh_interject` | 会话在忙时插话：`interject` 打断并改口，`queue` 等本轮跑完接着说。**这一轮同样会写哨兵**，返回里给 `sentinel_file`。两种模式以及会话空闲时都会**阻塞到新回合跑完**；想排队又不阻塞用 `dsh_send(queue=true)` |
 | `dsh_takeover` | **抢占写锁**。核实持锁进程的系统启动时间后才能终止它。接管另一个活着的实例还需要 `force=true`。无法核实身份时的处置见[写锁](docs/zh/locking.md)。 |
 | `dsh_interrupt` | 只停下、不说新话（会话不会损坏）；停下并改口用 `dsh_interject` |
 | `dsh_release` | 交还会话（释放写锁，之后可在你自己的 DSH GUI 里打开）。仍可 resume；`forget=true` 会写墓碑，此后按 id 查询一律拒绝，直到删除 `$DSH_HOME/.dsh-any-agent-forgotten/<id>.json` |
 | `dsh_approval_decide` | 裁决待决审批（仅当 `on_approval=ask`） |
-| `dsh_status` | 轻量状态查询（单个会话），含写锁持有者 `lock_holder` |
+| `dsh_status` | 轻量状态查询（单个会话），含 `turn` 轮次、当前工具耗时、卡住/审批提醒与写锁持有者 `lock_holder` |
 | `dsh_inbox` | **跨会话待决审批收件箱**：一次列出所有会话的审批、原因、输入与等待时长；裁决仍用 `dsh_approval_decide` |
 | `dsh_queue` | 查看和调整 `dsh_send(queue=true)` 的队列。服务重启后，未执行的回执会转为取消 |
-| `dsh_doctor` | 只读体检：DSH 版本、profile、常驻进程数、DSH 存储格式（`dsh_storage`）、工作区同步、注册表锁、结果目录硬链接、工作树占用、孤儿锁、会话与 RSS、生效配置 |
+| `dsh_doctor` | 只读体检：DSH 版本、profile、常驻进程数、DSH 存储格式（`dsh_storage`）、工作区同步、注册表锁、结果目录硬链接、工作树占用、孤儿锁、会话与 RSS、生效配置（终端也可直接运行 `dsh-any-agent doctor [--json]`） |
 
 如果体检报告多个常驻进程，请运行 `dsh-any-agent daemon status`。常见 IDE 会话令牌会被自动忽略，其他临时变量可以通过 `DSH_MCP_DAEMON_IGNORE_ENV` 排除。
 
@@ -182,8 +182,8 @@ dsh-any-agent dashboard --open
 
 <img src="https://raw.githubusercontent.com/xmtlzzz/dsh-any-agent/main/docs/images/dashboard.zh.png" width="100%" alt="dsh-any-agent dashboard：左栏按客户端分组的会话，中间是回合时间线与每次工具调用的时间条，右栏是概览、Token 消耗、工具分布与涉及文件（示例数据）">
 
-- **`watch`**：终端里原地刷新的调用链（同 `top`，不刷屏）。`watch <会话id前缀>` 只看一个会话，`--once` 打印一次就退出。
-- **`dashboard`**：本地只读网页，`--open` 直接用默认浏览器打开。左栏按客户端分组列出会话；中间是带稳定步号（`#1`、`#2`…）的回合时间线，含类轨迹彩色总览条、单任务聚焦视图（`#conv=...&run=...&step=N` / `&view=task`）、无 token 离线 HTML 快照导出（支持 `#step=N`）、工具耗时条与审批/提权高亮；右栏是概览、**在 DSH 中定位**（工作区、DSH 原生标题、一键复制 DSH 搜索词与 `dsh tui --resume` 命令、实时写锁提示）、工具分布、涉及文件、审批，以及 **Token 消耗**（输入 / 输出 / 缓存命中、上下文窗口、每回合用量）。
+- **`watch`**：终端里原地刷新的调用链（同 `top`，不刷屏），带 `#步号` 与失败工具首行错误摘要。`watch <会话id前缀>` 只看一个会话，`--running` 只看运行中会话，`--once` 打印一次就退出。
+- **`dashboard`**：本地只读网页，`--open` 直接用默认浏览器打开，`--conv/--run/--step` 直达目标位置，`--export <conv>` 支持命令行离线导出，`--detach` / `status` / `stop` 支持后台运行与管理。左栏按客户端分组列出会话并标注待关注状态；中间是带稳定步号（`#1`、`#2`…）的回合时间线，含类轨迹彩色总览条、单任务聚焦视图（`#conv=...&run=...&step=N` / `&view=task`）、失败工具内联错误摘要、卡住诊断（待审批 / 慢工具 ≥60s / 写者退出）、单回合与整会话无 token 离线 HTML 快照导出（支持 `#step=N`）、工具耗时条与审批/提权高亮；右栏是概览、**在 DSH 中定位**（工作区、DSH 原生标题、一键复制 DSH 搜索词与 `dsh tui --resume` 命令、实时写锁提示）、工具分布、涉及文件、审批，以及 **Token 消耗**（输入 / 输出 / 缓存命中、上下文窗口、每回合用量）。
 - **中文 / English**：界面默认跟随系统语言，`--lang zh|en` 可指定；网页右上角也能随时切换。
 - **不打扰正在跑的活**：两者都是独立进程，只读事件文件，不碰写锁、不连 DSH。想看进度就用它们，**别在 DSH GUI 里点开 MCP 驱动的会话**（那会抢走写锁，见[使用注意事项 3.10](docs/zh/caveats.md)）。
 - **安全与隐私**：dashboard 只监听 `127.0.0.1`，地址带一次性 token 并校验 Host 头，没有任何能改变状态的按钮。事件里的命令、路径、prompt 预览都先脱敏；**思考内容任何级别都不写**。`DSH_MCP_LIVE=meta` 只记工具名与状态，`off` 完全关闭。

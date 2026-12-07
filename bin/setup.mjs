@@ -312,6 +312,7 @@ if (JSON_OUT) {
   process.stdout.write(JSON.stringify(summary, null, 2) + '\n');
 } else {
   log('Summary: ' + changed + ' ' + (WRITE ? 'changed' : 'would change') + ', ' + skipped + ' skipped, ' + failed + ' failed');
+  if (WRITE && !REMOVE && ok) log('Next: run "dsh-any-agent doctor" to verify DSH, profile, and routing.');
   if (!WRITE && changed) log('Nothing was written. Re-run with --yes to apply.');
   if (failed) {
     log('');

@@ -269,6 +269,7 @@ export class Hub {
       error,
       started_at: run.started_at ?? null,
       start_order: run.start_order ?? null,
+      turn: Number.isInteger(run.turn) ? run.turn : null,
       ended_at: now(),
     };
     record.result = attachReview(

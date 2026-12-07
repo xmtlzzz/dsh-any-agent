@@ -13,6 +13,7 @@
  * @property {'off'|'advisory'} review_mode
  * @property {number|null} started_at
  * @property {number} [start_order]
+ * @property {number|null} [turn]
  * @property {number|null} ended_at
  * @property {number|null} elapsed_ms
  * @property {object|null} result
@@ -31,6 +32,7 @@
  * @property {'off'|'advisory'} [review_mode]
  * @property {number|null} started_at
  * @property {number|null} start_order
+ * @property {number|null} [turn]
  * @property {number} ended_at
  * @property {object|null} result
  * @property {string|null} [error]
@@ -91,8 +93,8 @@
  */
 
 /** @typedef {{id:string, status:'ok'|'warn'|'fail', detail:string, fix:string|null}} DoctorCheck */
-/** @typedef {{mode:'daemon'|'direct', endpointId?:string, pid?:number, logFile?:string, fallbackReason?:string}} HubRuntime */
-/** @typedef {{pid:number, path:string, token:string, version:string, started_at:string, started_at_ms?:number|null}} DaemonInfo */
+/** @typedef {{mode:'daemon'|'direct'|'cli', endpointId?:string, pid?:number, logFile?:string, fallbackReason?:string}} HubRuntime */
+/** @typedef {{pid:number, path:string, token:string, version:string, started_at:string, started_at_ms?:number|null, permission?:string|null, profile?:string|null, log_file?:string|null}} DaemonInfo */
 
 /**
  * @typedef {object} ClientPlan

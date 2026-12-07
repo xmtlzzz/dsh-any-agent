@@ -22,6 +22,9 @@ export function listDaemons() {
         alive: isPidAlive(info.pid),
         version: info.version ?? null,
         started_at: info.started_at ?? null,
+        permission: info.permission ?? null,
+        profile: info.profile ?? null,
+        log_file: info.log_file ?? join(STATE_DIR, `daemon-${m[1]}.log`),
         infoFile,
       });
     } catch {

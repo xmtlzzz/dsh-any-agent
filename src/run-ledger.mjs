@@ -76,6 +76,7 @@ export class RunLedger {
       /** 本回合的审核策略（off / advisory）；由 dsh_send / dsh_interject 或会话默认决定。 */
       review_mode: /** @type {'off' | 'advisory'} */ (normalizeReviewMode(review, sessionReview)),
       started_at: null,
+      turn: null,
       ended_at: null,
       elapsed_ms: null,
       result: null,

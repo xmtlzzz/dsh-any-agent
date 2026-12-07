@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const cli = join(HERE, '..', 'bin', 'dsh-any-agent.mjs');
 const root = mkdtempSync(join(tmpdir(), 'dsh-any-agent-daemon-'));
 const stateDir = join(root, 'state');
 process.env.DSH_HOME = join(root, 'home');
@@ -131,6 +132,36 @@ try {
   const daemonPid = info ? readInfo(info).pid : null;
   await check('常驻进程已起来、写了信息文件', () => Boolean(daemonPid) && alive(daemonPid));
   await check('常驻进程不是转发进程本身', () => daemonPid !== a.pid);
+  const record = readInfo(info);
+  await check('Daemon discovery persists the effective permission, profile and log path', () => {
+    return ['read-only', 'workspace-write', 'danger-full-access'].includes(record.permission)
+      && typeof record.profile === 'string' && record.profile.length > 0
+      && record.log_file === join(stateDir, info.replace(/\.json$/, '.log'))
+      && (process.platform === 'win32' || (statSync(join(stateDir, info)).mode & 0o777) === 0o600);
+  });
+  const statusEnv = { ...process.env, ...baseEnv, DSH_MCP_LANG: 'en' };
+  await check('listDaemons exposes metadata without exposing the handshake token', () => {
+    const file = new URL('../src/daemon-info.mjs', import.meta.url).href;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e',
+      'import { listDaemons } from ' + JSON.stringify(file) + '; console.log(JSON.stringify(listDaemons()))'],
+    { encoding: 'utf8', env: statusEnv });
+    if (r.status !== 0) throw new Error(r.stderr);
+    const [d] = JSON.parse(r.stdout);
+    return d.alive && d.pid === record.pid && d.permission === record.permission
+      && d.profile === record.profile && d.log_file === record.log_file && !Object.hasOwn(d, 'token');
+  });
+  for (const [lang, running] of [['en', 'running'], ['zh', '运行中']]) {
+    await check(`daemon status shows live metadata in ${lang}`, () => {
+      const r = spawnSync(process.execPath, [cli, 'daemon', 'status'], {
+        encoding: 'utf8', env: { ...statusEnv, DSH_MCP_LANG: lang }, timeout: 35000,
+      });
+      const fields = [info.slice(7, -5), `pid=${record.pid}`, `v${record.version}`, running,
+        `permission=${record.permission}`, `profile=${record.profile}`, `started=${record.started_at}`, `log=${record.log_file}`];
+      if (r.status !== 0 || !fields.every((field) => r.stdout.includes(field)) || !/rss=\d+MB/.test(r.stdout)) {
+        throw new Error(r.stderr || r.stdout || String(r.error));
+      }
+    });
+  }
 
   console.log('\n[2] ★ 转发进程被强杀，回合照常跑完、写出哨兵');
   const started = await a.callTool('dsh_start', { cwd: root });
@@ -153,6 +184,9 @@ try {
   await check('同一配置：没有起第二个常驻进程', () => daemonPids().length === 1 && daemonPids()[0] === daemonPid, JSON.stringify(daemonPids()));
   const got = await b.callTool('dsh_get', { conversation_id: convId });
   await check('新连接看得到上一个客户端派的回合结果', () => got?.structuredContent?.run?.status === 'done', McpClient.text(got).slice(0, 200));
+  const gotNullWait = await b.callTool('dsh_get', { conversation_id: convId, wait_ms: null });
+  await check('MCP dsh_get accepts null as the default wait duration', () =>
+    gotNullWait?.structuredContent?.run?.turn === 1 && !Object.hasOwn(gotNullWait.structuredContent, 'wait_reason'));
   const c = track(new McpClient({ env: { ...baseEnv, DSH_MCP_REVIEW: 'off' } }).start());
   await c.initialize();
   await check('配置不同（DSH_MCP_REVIEW=off）：另起一个常驻进程', () => new Set(daemonPids()).size === 2, JSON.stringify(daemonPids()));
@@ -191,6 +225,12 @@ try {
   const k1 = track(new McpClient({ env: { ...baseEnv, MY_API_KEY: 'key-one' } }).start());
   await k1.initialize();
   const afterK1 = newSince();
+  await check('Daemon info adds only whitelisted metadata to the discovery protocol', () => {
+    const keyFile = infoFiles().find((f) => readInfo(f).pid === afterK1[0]);
+    const infoWithKey = readInfo(keyFile);
+    const keys = ['pid', 'token', 'path', 'version', 'started_at', 'started_at_ms', 'permission', 'profile', 'log_file'];
+    return Object.keys(infoWithKey).sort().join() === keys.sort().join() && !JSON.stringify(infoWithKey).includes('key-one');
+  });
   const k2 = track(new McpClient({ env: { ...baseEnv, MY_API_KEY: 'key-two' } }).start());
   await k2.initialize();
   await check('★ API 钥匙不同的客户端各用各的常驻进程', () => afterK1.length === 1 && newSince().length === 2,
@@ -251,7 +291,6 @@ try {
       `import { daemonEndpoint } from ${JSON.stringify(new URL('../src/daemon.mjs', import.meta.url).href)}; console.log(JSON.stringify(daemonEndpoint()))`],
       { encoding: 'utf8', env });
     const endpoint = JSON.parse(probe.stdout);
-    const cli = join(HERE, '..', 'bin', 'dsh-any-agent.mjs');
     for (const args of [['--daemon'], []]) {
       const child = spawnSync(process.execPath, [cli, ...args], { env, encoding: 'utf8', timeout: 12_000 });
       if (child.status !== 1 || existsSync(endpoint.infoFile) || existsSync(endpoint.path)) return false;
@@ -290,7 +329,6 @@ try {
   const gSent = await g.callTool('dsh_send', { conversation_id: gConv, prompt: '等待被 daemon stop 优雅中断的回合' });
   const gSentinel = gSent?.structuredContent?.sentinel_file;
   writeFileSync(join(gracefulStateDir, 'daemon-0000000000000000.json'), JSON.stringify({ pid: 99999999, token: 'stale', version: '0.0.0' }));
-  const cli = join(HERE, '..', 'bin', 'dsh-any-agent.mjs');
   const reuseDir = join(root, 'reused');
   mkdirSync(reuseDir);
   const unrelated = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
@@ -332,7 +370,7 @@ try {
   await check('★ 优雅关闭触发 hub.shutdown：在跑回合写出 interrupted 哨兵', () => {
     if (!gSentinel || !existsSync(gSentinel)) return false;
     const s = JSON.parse(readFileSync(gSentinel, 'utf8'));
-    return s.status === 'error' && s.result?.stop_reason === 'interrupted';
+    return s.status === 'error' && s.result?.stop_reason === 'interrupted' && s.turn === 1;
   });
 } catch (e) {
   failed += 1;

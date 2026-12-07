@@ -86,6 +86,8 @@
     "dsh_get.run_id.required": false,
     "dsh_get.client_run_id.type": "\"string\"",
     "dsh_get.client_run_id.required": false,
+    "dsh_get.wait_ms.type": "\"number\"",
+    "dsh_get.wait_ms.required": false,
     "dsh_get.max_chars.type": "\"number\"",
     "dsh_get.max_chars.required": false,
     "dsh_review": "tool",
@@ -224,7 +226,8 @@
       "schema": "number",
       "start_order": "number",
       "started_at": "number",
-      "status": "string"
+      "status": "string",
+      "turn": "number"
     },
     "interrupted": {
       "client_run_id": "null",
@@ -270,7 +273,8 @@
       "schema": "number",
       "start_order": "null",
       "started_at": "number",
-      "status": "string"
+      "status": "string",
+      "turn": "null"
     }
   }
 }

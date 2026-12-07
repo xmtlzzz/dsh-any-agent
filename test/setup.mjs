@@ -196,6 +196,32 @@ console.log('\n[6] a client that is not installed is skipped');
   removeSandbox(home);
 }
 
+console.log('\n[6b] unified setup prints the doctor hint after applying');
+{
+  const home = sandbox({ '.cursor/mcp.json': '{"mcpServers":{}}' });
+  try {
+    const cli = join(HERE, '..', 'bin', 'dsh-any-agent.mjs');
+    const setup = (...args) => spawnSync(NODE, [cli, 'setup', '--home', home, '--only', 'cursor', ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, DSH_BIN: '/fake/dsh/bin.js' },
+    });
+    const apply = setup('--yes');
+    const hint = 'Next: run "dsh-any-agent doctor" to verify DSH, profile, and routing.';
+    check('unified setup applies the config', apply.status === 0 && Boolean(readJson(join(home, '.cursor/mcp.json')).mcpServers['dsh-any-agent']));
+    check('human apply output includes the hint directly after the summary', apply.status === 0
+      && apply.stdout.split(/\r?\n/).some((line, i, lines) => line.startsWith('Summary: ') && lines[i + 1] === hint), apply.stdout);
+    const machine = setup('--yes', '--json');
+    const summary = JSON.parse(machine.stdout);
+    check('unified setup preserves pure JSON stdout', machine.status === 0 && machine.stderr === '' && summary.ok && summary.mode === 'apply');
+    const preview = setup();
+    const remove = setup('--yes', '--remove');
+    check('unified setup omits the hint in preview and remove mode', preview.status === 0 && remove.status === 0
+      && !preview.stdout.includes(hint) && !remove.stdout.includes(hint));
+  } finally {
+    removeSandbox(home);
+  }
+}
+
 // ── 7. Codex 的 TOML 段 ──────────────────────────────────────────────
 
 console.log('\n[7] Codex TOML block is written, kept idempotent, and removed');

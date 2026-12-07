@@ -159,8 +159,8 @@ function fakeProc() {
   };
   return proc;
 }
-function raceConv(id, coldMs = 0) {
-  const c = new Conversation({ id, cwd: auditDir, permission: 'workspace-write', onApproval: 'auto-allow' }, hub);
+function raceConv(id, coldMs = 0, owner = hub) {
+  const c = new Conversation({ id, cwd: auditDir, permission: 'workspace-write', onApproval: 'auto-allow' }, owner);
   const proc = fakeProc();
   c.ensureAlive = async () => {
     c.proc = proc;
@@ -350,6 +350,154 @@ check('max_chars=0 时仍返回完整结果（向后兼容）', () => {
   assert.ok(!('result_compacted' in gotFull.structured.run));
 });
 
+console.log('\n[4b] dsh_get waiting, turn numbers and attention cues');
+{
+  const owner = new Hub({ log });
+  const reader = new Hub({ log });
+  const { c, proc } = raceConv('run-wait', 0, owner);
+  c.onApproval = 'ask';
+  owner.conversations.set(c.id, c);
+  reader.conversations.set(c.id, new Conversation(c.toState(), reader));
+  const local = createHandlers(owner);
+  const remote = createHandlers(reader);
+  const receipt = await c.prompt('Wait for fake ACP', { wait: false });
+  const args = { conversation_id: c.id, run_id: receipt.run_id };
+  const waitArgs = { ...args, wait_ms: 5000 };
+
+  for (const invalid of [-1, 120001, NaN, Infinity]) {
+    const error = await local.dsh_get({ ...args, wait_ms: invalid }).catch((e) => e);
+    check(`wait_ms rejects ${invalid}`, () => assert.match(error.message, /wait_ms.*120000/));
+  }
+  for (const wait_ms of [undefined, null, 0]) {
+    const { structured, text } = await local.dsh_get({ ...args, wait_ms });
+    check(`wait_ms=${wait_ms} keeps the immediate result shape and exposes turn 1`, () => {
+      assert.equal(structured.run.turn, 1);
+      assert.ok(!('wait_reason' in structured) && !('waited_ms' in structured));
+      assert.match(text, /第 1 轮|turn 1/);
+    });
+  }
+
+  const pending = local.dsh_get(waitArgs);
+  const diskPending = remote.dsh_get(waitArgs);
+  await Promise.resolve(); // Hub.get resolves before the approval arrives.
+  check('dsh_get subscribes while the run is active', () => assert.equal(c.runWaiters.size, 1));
+  const permission = c.onPermissionRequest({ toolCall: { toolCallId: 'approve', title: 'Run probe' }, options });
+  const awakened = await pending;
+  const alreadyPending = await local.dsh_get(waitArgs);
+  const diskApproval = await remote.dsh_get(waitArgs);
+  const diskAwakened = await diskPending;
+  check('dsh_get wakes on a new approval and returns its details', () => {
+    assert.equal(awakened.structured.wait_reason, 'approval_pending');
+    assert.ok(awakened.structured.waited_ms >= 0 && awakened.structured.waited_ms < waitArgs.wait_ms);
+    assert.equal(awakened.structured.pending_approvals.length, 1);
+    assert.equal(awakened.structured.pending_approval_details[0].approval_id, awakened.structured.pending_approvals[0]);
+    assert.match(awakened.text, /等待审批|waiting for approval/);
+  });
+  check('an already pending approval returns immediately in memory and via the disk marker', () => {
+    assert.equal(alreadyPending.structured.wait_reason, 'approval_pending');
+    assert.equal(diskApproval.structured.wait_reason, 'approval_pending');
+    assert.equal(diskApproval.structured.run.source, 'receipt');
+    assert.equal(diskApproval.structured.run.turn, 1);
+    assert.equal(diskAwakened.structured.wait_reason, 'approval_pending');
+    assert.equal(c.runWaiters.size, 0);
+  });
+
+  const update = (id, status) => c.onUpdate({ update: { sessionUpdate: 'tool_call_update', toolCallId: id, name: id, status } });
+  update('old-tool', 'in_progress');
+  update('current-tool', 'in_progress');
+  const startedAt = c.currentToolStartedAt = Date.now() - 61_000;
+  update('old-tool', 'completed');
+  update('current-tool', 'in_progress');
+  check('unrelated tool completion and repeated updates preserve the active tool timer', () => {
+    assert.equal(c.currentToolId, 'current-tool');
+    assert.equal(c.currentToolStartedAt, startedAt);
+  });
+
+  async function checkAttention(kind, pattern, validate) {
+    const status = await local.dsh_status(args);
+    const list = await local.dsh_list({ include_closed: false });
+    check(`dsh_list and dsh_status show ${kind}`, () => {
+      assert.equal(status.structured.run.turn, 1);
+      for (const data of [status.structured, list.structured.conversations.find((item) => item.conversation_id === c.id)]) {
+        assert.equal(data.attention.kind, kind);
+        validate(data);
+      }
+      assert.match(status.text, pattern);
+      assert.match(list.text, pattern);
+    });
+  }
+
+  await checkAttention('approval_pending', /⚠️(?:待决审批|pending approvals)=1/, (data) => {
+    assert.equal(data.pending_approval_count, 1);
+    assert.equal(data.attention.count, 1);
+    assert.ok(data.attention.wait_ms >= 0 && data.tool_elapsed_ms >= 60_000);
+  });
+  c.decideApproval(awakened.structured.pending_approvals[0], 'deny');
+  await permission;
+  await checkAttention('slow_tool', /⚠️(?:慢工具|slow tool)=current-tool/, (data) => {
+    assert.equal(data.pending_approval_count, 0);
+    assert.equal(data.attention.tool, 'current-tool');
+    assert.equal(data.attention.elapsed_ms, data.tool_elapsed_ms);
+  });
+  update('current-tool', 'completed');
+  c.lastProgressAt = Date.now() - 62_000;
+  await checkAttention('stalled', /⚠️(?:无进展|no progress)=/, (data) => {
+    assert.equal(data.pending_approval_count, 0);
+    assert.equal(data.tool_elapsed_ms, null);
+    assert.ok(data.attention.since_progress_ms >= 60_000);
+  });
+
+  const queued = c.enqueue('Cancel before dispatch').run;
+  const queuedWait = local.dsh_get({ ...waitArgs, run_id: queued.run_id });
+  await Promise.resolve();
+  c.queueRemove(queued.run_id);
+  const cancelled = await queuedWait;
+  check('a queued run wakes on cancellation without a turn number', () => {
+    assert.equal(cancelled.structured.wait_reason, 'completed');
+    assert.equal(cancelled.structured.run.status, 'cancelled');
+    assert.equal(cancelled.structured.run.turn, null);
+    assert.equal(c.currentRun?.run_id, receipt.run_id);
+  });
+
+  const timeout = await local.dsh_get({ ...args, wait_ms: 20 });
+  check('wait timeout leaves the run running and unsubscribes', () => {
+    assert.equal(timeout.structured.wait_reason, 'timeout');
+    assert.equal(timeout.structured.run.status, 'running');
+    assert.match(timeout.text, /等待超时|wait timed out/);
+    assert.equal(c.runWaiters.size, 0);
+  });
+  const controller = new AbortController();
+  const aborted = local.dsh_get(waitArgs, { signal: controller.signal });
+  await Promise.resolve();
+  controller.abort();
+  const abortResult = await aborted;
+  check('aborting an active wait leaves the run running and unsubscribes', () => {
+    assert.equal(abortResult.structured.wait_reason, 'aborted');
+    assert.equal(abortResult.structured.run.status, 'running');
+    assert.equal(c.runWaiters.size, 0);
+  });
+
+  const finished = local.dsh_get(waitArgs);
+  const diskFinished = remote.dsh_get(waitArgs);
+  await Promise.resolve();
+  proc.end();
+  for (const response of await Promise.all([finished, diskFinished])) {
+    check(`dsh_get returns the terminal turn early from ${response.structured.run.source}`, () => {
+      assert.equal(response.structured.wait_reason, 'completed');
+      assert.ok(response.structured.waited_ms >= 0 && response.structured.waited_ms < waitArgs.wait_ms);
+      assert.equal(response.structured.run.status, 'done');
+      assert.equal(response.structured.run.turn, 1);
+      assert.equal(response.structured.busy, false);
+    });
+  }
+  const reloaded = await remote.dsh_status(args);
+  check('dsh_status recovers the turn number from disk', () => {
+    assert.equal(reloaded.structured.run.turn, 1);
+    assert.equal(reloaded.structured.attention, null);
+    assert.equal(c.runWaiters.size, 0);
+  });
+}
+
 console.log('\n[5] 审计日志（只记元数据）');
 
 const auditRaw = readFileSync(process.env.DSH_MCP_AUDIT_FILE, 'utf8');
@@ -407,7 +555,11 @@ console.log('\n[6a] 磁盘会话探测与失效工作区');
     const all = await probeHub.list({});
     check('首个已登记会话目录丢失时，全局列表仍能发现其它磁盘会话', () => {
       assert.equal(probeHub.lastProbe.ok, true);
-      assert.ok(all.some((session) => session.conversation_id === 'other-disk-session'));
+      const detached = all.find((session) => session.conversation_id === 'other-disk-session');
+      assert.equal(detached?.tool_elapsed_ms, null);
+      assert.deepEqual(detached.pending_approvals, []);
+      assert.equal(detached.pending_approval_count, 0);
+      assert.equal(detached.attention, null);
     });
     const filtered = await probeHub.list({ cwd: missing });
     check('显式指定失效 cwd 时仍返回对应的探测错误', () => {

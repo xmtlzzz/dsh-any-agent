@@ -123,7 +123,7 @@ export const TOOL_TEXT_EN = {
     description:
       'List conversations and their live state, for keeping track of several at once. ' +
       'state: running (a turn is in progress) / idle (process alive, nothing running) / detached (no process; resumable). ' +
-      'A running conversation also reports elapsed time, the tool it is executing and how much it has output this turn. ' +
+      'A running conversation also reports elapsed time, its current tool and output size, and flags pending approvals, slow tools, or prolonged inactivity. ' +
       'Two sources are merged: conversations this server holds, and ones on DSH\'s disk that are not open (DSH\'s session/list ' +
       'leaves out open sessions). Pass only_running=true for just the active ones; follow up with dsh_read to see what one is producing.',
     params: {
@@ -167,6 +167,8 @@ export const TOOL_TEXT_EN = {
       run_id: 'The run_id returned by dsh_send. With only the conversation ID, look up the current or most recently started turn, including retained results after reconnecting.',
       client_run_id:
         'Look the run up by its idempotency key instead of run_id. Works across restarts during sentinel retention.',
+      wait_ms:
+        'Maximum time to wait for a running or queued turn (0–120000 milliseconds, default 0). Returns early when the run ends or an approval is pending, with waited_ms and wait_reason.',
       max_chars:
         'Result budget (default 0 = no truncation, full result). Above 0 it applies to **both** text and structured output: ' +
         'the answer is cut to that length (with answer_truncated / next_offset), and structured.run.result.tools_used keeps ' +
@@ -280,7 +282,8 @@ export const TOOL_TEXT_EN = {
     description:
       'A lightweight snapshot of one conversation: reads live state from this server\'s memory without spawning a DSH process. ' +
       'Returns state (running/idle/detached), the current tool and output size while running, the latest turn\'s run_id, ' +
-      'status and review status, pending approvals, queue length, and the write-lock holder lock_holder (when you hit the ' +
+      'turn number, status and review status, pending approvals, queue length, and attention warnings for pending approvals, slow tools, or prolonged inactivity. ' +
+      'Also returns the write-lock holder lock_holder (when you hit the ' +
       'lock, use it to choose between dsh_takeover and asking the other side to dsh_release). ' +
       'For a turn\'s full result use dsh_get, for live output dsh_read, for all conversations dsh_list.',
     params: { conversation_id: CONV_ID },
@@ -329,7 +332,7 @@ export const INSTRUCTIONS_EN = `Drive DeepSeek Harness (DSH) as a long-lived cod
 
 [Three ids] conversation_id = the long-lived conversation (the process is only a cache; after reaping or a crash the next dispatch resumes it); run_id = one dispatch; cursor = dsh_read's incremental position.
 
-[Flow] dsh_start(cwd?) -> dsh_send(conversation_id, prompt), non-blocking by default, returns run_id + sentinel_file at once -> wait for the sentinel -> read it or collect with dsh_get -> dsh_review. dsh_status / dsh_read / dsh_list(only_running=true) work at any time. dsh_release when done.
+[Flow] dsh_start(cwd?) -> dsh_send(conversation_id, prompt), non-blocking by default, returns run_id + sentinel_file at once -> wait for and read the sentinel, or use dsh_get(wait_ms) to wait for completion or pending approval -> dsh_review. dsh_status / dsh_read / dsh_list(only_running=true) work at any time. dsh_release when done.
 
 [Waiting] In ask mode, use the receipt’s waiter. On CHECK_INBOX, check dsh_inbox, decide pending approvals and resume the wait. Every turn that ends (success, failure or cancel) writes a sentinel JSON atomically. Wait for it with a **background task** (the receipt has ready-made commands: sentinel_file_posix for Bash, sentinel_wait_powershell for PowerShell) and the host wakes you when it lands; read it for status and result (in Windows PowerShell read with -Encoding UTF8; the receipt has sentinel_read_powershell). wait=true blocks in place; a wait timeout only moves the turn to the background and never cancels it. Progress notifications are sent only when the call carries a progressToken.
 

@@ -174,6 +174,73 @@ try {
   } finally {
     removeSandbox(home);
   }
+
+  console.log('\n[6] Unified CLI and offline doctor');
+  const cli = join(HERE, '../bin/dsh-any-agent.mjs');
+  const doctorEnv = {
+    ...process.env,
+    DSH_MCP_LANG: 'zh',
+    DSH_BIN: join(ROOT, 'missing-dsh.js'),
+    DSH_RUNTIME: process.execPath,
+    DSH_MCP_UPDATE_CHECK: '0',
+    DSH_MCP_REGISTER_WORKSPACE: 'all',
+    DSH_MCP_DAEMON: '0',
+    DSH_MCP_TEAM: '0',
+  };
+  const doctor = (...args) => spawnSync(process.execPath, [cli, 'doctor', ...args], {
+    encoding: 'utf8', env: doctorEnv, timeout: 20_000,
+  });
+  writeFileSync(STATE, JSON.stringify({ version: 1, conversations: [{ id: 'offline-session', cwd: ROOT }] }));
+  writeFileSync(join(ROOT, 'daemon-a.json'), JSON.stringify({ pid: 0 }));
+  const human = doctor('--lang', 'en');
+  check('doctor --lang en overrides the environment and exits 1 on failed checks',
+    human.status === 1 && human.stderr === '' && isEnText(human.stdout) && /offline CLI check/.test(human.stdout), human.stdout + human.stderr);
+  const json = doctor('--lang', 'en', '--json');
+  const offline = JSON.parse(json.stdout);
+  check('doctor --lang en --json reports the offline registry and workspace drift',
+    json.status === 1 && json.stderr === '' && isEnText(json.stdout) && offline.ok === false
+      && offline.verdict === 'fail'
+      && offline.checks.some((c) => c.id === 'sessions' && /1 conversation\(s\) in registry/.test(c.detail))
+      && offline.checks.some((c) => c.id === 'workspace_sync' && c.status === 'warn' && /1\/1 project conversation/.test(c.detail)),
+    json.stdout + json.stderr);
+  check('a stale daemon record is reported with a cleanup hint and ok status', offline.checks.some((c) =>
+    c.id === 'daemon' && c.status === 'ok' && /no active resident daemon.*stale info files: 1/.test(c.detail)
+    && /dsh-any-agent daemon stop/.test(c.fix)));
+  const help = doctor('--help', '--lang', 'en');
+  check('doctor --help --lang en prints localized help and exits 0', help.status === 0 && help.stderr === ''
+    && help.stdout.trim() === 'Usage: dsh-any-agent doctor [--json] [--lang zh|en]', help.stdout + help.stderr);
+  const err = doctor('--lang=en', '--unknown');
+  check('doctor reports an unknown flag on stderr and exits 2', err.status === 2 && err.stdout === ''
+    && isEnText(err.stderr) && /Unknown option: --unknown.*\nUsage:/.test(err.stderr), err.stderr);
+  for (const langFlags of [['--lang'], ['--lang=EN'], ['--lang', 'invalid']]) {
+    const badLang = doctor('--lang=en', '--json', ...langFlags);
+    const bad = JSON.parse(badLang.stdout);
+    check(`doctor rejects ${langFlags.join(' ')} as JSON`, badLang.status === 2 && badLang.stderr === '' && isEnText(badLang.stdout)
+      && bad.ok === false && bad.verdict === 'error' && bad.checks.length === 0 && /--lang requires zh or en/.test(bad.error));
+  }
+
+  doctorEnv.DSH_BIN = join(HERE, 'fake-acp.mjs');
+  writeFileSync(join(ROOT, 'daemon-b.json'), JSON.stringify({ pid: process.pid, version: '1.2.3' }));
+  const oneDaemon = doctor('--lang=en', '--json');
+  const one = JSON.parse(oneDaemon.stdout);
+  check('doctor passes with warnings and reports the active daemon', oneDaemon.status === 0 && isEnText(oneDaemon.stdout)
+    && one.ok && one.checks.some((c) => c.status === 'warn')
+    && one.checks.some((c) => c.id === 'daemon' && c.status === 'ok'
+      && c.detail.includes(`id=b, pid=${process.pid}, version=1.2.3`) && /stale info files: 1/.test(c.detail)), oneDaemon.stdout);
+  writeFileSync(join(ROOT, 'daemon-c.json'), JSON.stringify({ pid: process.pid }));
+  const multipleDaemon = doctor('--lang=en', '--json');
+  const multiple = JSON.parse(multipleDaemon.stdout);
+  check('doctor warns once about multiple active daemons', multipleDaemon.status === 0 && multiple.checks.some((c) =>
+    c.id === 'daemon' && c.status === 'warn' && c.detail.match(/active daemons: 2/g)?.length === 1
+    && /daemon status.*DSH_MCP_DAEMON_IGNORE_ENV/.test(c.fix)), multipleDaemon.stdout);
+
+  for (const [command, script] of [['setup', 'setup'], ['restore', 'restore'], ['workspaces', 'dsh-any-agent-workspaces']]) {
+    const options = { encoding: 'utf8', env: { ...process.env, DSH_MCP_LANG: 'en' } };
+    const original = spawnSync(process.execPath, [join(HERE, '../bin', script + '.mjs'), '--help'], options);
+    const forwarded = spawnSync(process.execPath, [cli, command, '--help'], options);
+    check(`${command} --help matches the standalone command`, forwarded.status === 0 && forwarded.status === original.status
+      && isEnText(forwarded.stdout) && forwarded.stdout === original.stdout && forwarded.stderr === original.stderr, forwarded.stderr);
+  }
 } finally {
   if (savedBin === undefined) delete process.env.DSH_BIN;
   else process.env.DSH_BIN = savedBin;

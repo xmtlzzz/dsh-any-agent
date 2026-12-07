@@ -22,34 +22,45 @@
  *   DSH_MCP_LOG_STDERR          1 才转发 DSH 子树进程的原始 stderr（可能含思考内容）
  */
 
-import { SERVER_VERSION } from '../src/mcp.mjs';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 /**
- * `--version` / `--help` must be answered *before* the hub starts: the module
- * graph above already pulls in config and locks, and starting the hub would
- * spawn reapers and touch the registry just to print a version string.
+ * Dispatch CLI commands before loading the server so doctor can select its language.
  */
 const argv = process.argv.slice(2);
-const subcommand = ['watch', 'dashboard', 'daemon', 'team'].includes(argv[0]);
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const standalone = new Map([
+  ['setup', './setup.mjs'],
+  ['restore', './restore.mjs'],
+  ['workspaces', './dsh-any-agent-workspaces.mjs'],
+]);
+const subcommand = standalone.has(argv[0]) || ['doctor', 'watch', 'dashboard', 'daemon', 'team'].includes(argv[0]);
 const help = argv.includes('--help') || argv.includes('-h');
 if (!subcommand && (argv.includes('--version') || argv.includes('-v'))) {
-  process.stdout.write(SERVER_VERSION + '\n');
+  process.stdout.write(version + '\n');
   process.exit(0);
 }
 if (!subcommand && help) {
   process.stdout.write(
-    'dsh-any-agent ' + SERVER_VERSION + '\n\n' +
+    'dsh-any-agent ' + version + '\n\n' +
     'An MCP server that drives DeepSeek Harness (DSH) as a long-lived coding agent.\n' +
     'Runs as an MCP stdio server; normally launched by your MCP client, not by hand.\n\n' +
     'Usage:\n' +
     '  dsh-any-agent                 run the MCP server on stdio\n' +
     '  dsh-any-agent team on|off     enable/disable Agent Teams (writes settings.json)\n' +
     '  dsh-any-agent team status     show the effective team mode\n' +
-    '  dsh-any-agent daemon status   list active resident daemon processes\n' +
+    '  dsh-any-agent daemon status   list resident daemon processes and their status\n' +
     '  dsh-any-agent daemon stop     stop active resident daemon processes\n' +
-    '  dsh-any-agent watch [conv]    live call chain of dispatched runs in this terminal\n' +
-    '  dsh-any-agent dashboard       same, as a read-only local web page (127.0.0.1 + token);\n' +
-    '                                --open launches it in your browser\n' +
+    '  dsh-any-agent doctor [--json] [--lang zh|en]   check DSH, profile, and routing\n' +
+    '  dsh-any-agent setup [--help]       configure MCP clients\n' +
+    '  dsh-any-agent restore [--help]     restore client configuration backups\n' +
+    '  dsh-any-agent workspaces [--help]  inspect or repair workspace registration\n' +
+    '  dsh-any-agent watch [conv] [--running]   follow live runs in the terminal\n' +
+    '  dsh-any-agent dashboard [--open] [--detach]   serve a read-only local dashboard\n' +
+    '  dsh-any-agent dashboard --export <conv>      export the dashboard as HTML\n' +
+    '  dsh-any-agent dashboard status|stop         manage the detached dashboard\n' +
     '  dsh-any-agent --version       print the version and exit\n' +
     '  dsh-any-agent --help          this text\n\n' +
     'Register it with your client:\n' +
@@ -72,6 +83,52 @@ if (!subcommand && help) {
   process.exit(0);
 }
 
+const script = standalone.get(argv[0]);
+if (script) {
+  const scriptPath = fileURLToPath(new URL(script, import.meta.url));
+  const r = spawnSync(process.execPath, [scriptPath, ...argv.slice(1)], { stdio: 'inherit' });
+  if (r.error) {
+    process.stderr.write(`dsh-any-agent ${argv[0]}: ${r.error.message}\n`);
+    process.exit(1);
+  }
+  process.exit(r.status ?? 1);
+}
+
+async function doctor(args) {
+  const json = args.includes('--json');
+  let invalidLang = false;
+  let unknown;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--lang' || arg.startsWith('--lang=')) {
+      const lang = arg === '--lang' ? args[i + 1] : arg.slice('--lang='.length);
+      if (arg === '--lang' && lang && !lang.startsWith('-')) i++;
+      if (lang === 'zh' || lang === 'en') process.env.DSH_MCP_LANG = lang;
+      else invalidLang = true;
+    } else if (arg !== '--json' && arg !== '--help' && arg !== '-h') {
+      unknown ??= arg;
+    }
+  }
+  const { L } = await import('../src/lang.mjs');
+  const usage = L('用法', 'Usage') + ': dsh-any-agent doctor [--json] [--lang zh|en]\n';
+  if (invalidLang || unknown !== undefined) {
+    const error = invalidLang
+      ? L('--lang 必须指定 zh 或 en', '--lang requires zh or en')
+      : L(`未知选项: ${unknown}`, `Unknown option: ${unknown}`);
+    if (json) process.stdout.write(JSON.stringify({ ok: false, verdict: 'error', error, checks: [] }) + '\n');
+    else process.stderr.write(error + '\n' + usage);
+    return 2;
+  }
+  if (help) {
+    process.stdout.write(usage);
+    return 0;
+  }
+  const { runDoctor } = await import('../src/doctor.mjs');
+  const res = await runDoctor({ conversations: new Map(), hosts: new Map(), runtime: { mode: 'cli' } });
+  process.stdout.write((json ? JSON.stringify(res.structured, null, 2) : res.text) + '\n');
+  return res.structured.ok ? 0 : 1;
+}
+
 /**
  * `dsh-any-agent watch` / `dsh-any-agent dashboard`：只读查看 live 事件流（调用链）。
  * 独立进程，不启动 Hub、不碰写锁、不连 DSH —— 必须在启动 Hub 之前分派。
@@ -90,22 +147,34 @@ if (argv[0] === 'daemon') {
     process.stdout.write(usage);
     process.exit(0);
   }
-  const { listDaemons, stopDaemons } = await import('../src/daemon.mjs');
   const action = argv[1] ?? 'status';
   if (action === 'status') {
+    const { listDaemons } = await import('../src/daemon-info.mjs');
+    const { refreshRssMap, rssMb } = await import('../src/procstat.mjs');
     const list = listDaemons();
+    if (list.some((d) => d.alive)) await refreshRssMap({ force: true });
     if (!list.length) {
       process.stdout.write(L('当前没有正在运行的常驻进程。\n', 'No resident daemon processes found.\n'));
     } else {
       process.stdout.write(L('常驻进程列表：\n', 'Resident daemon processes:\n'));
       for (const d of list) {
         const st = d.alive ? L('运行中', 'running') : L('已退出(残留信息文件)', 'stopped (stale info file)');
-        process.stdout.write(`  ${d.id}  pid=${d.pid ?? '?'}  v${d.version ?? '?'}  ${st}\n`);
+        const rss = d.alive ? rssMb(d.pid) : null;
+        const fields = [
+          d.id, `pid=${d.pid ?? '?'}`, `v${d.version ?? '?'}`, st,
+          d.permission && `permission=${d.permission}`,
+          d.profile && `profile=${d.profile}`,
+          rss != null && `rss=${rss}MB`,
+          d.started_at && `started=${d.started_at}`,
+          d.log_file && `log=${d.log_file}`,
+        ];
+        process.stdout.write(`  ${fields.filter(Boolean).join('  ')}\n`);
       }
     }
     process.exit(0);
   }
   if (action === 'stop') {
+    const { stopDaemons } = await import('../src/daemon.mjs');
     const { stopped, cleaned } = await stopDaemons();
     const forced = stopped.filter((d) => !d.graceful).length;
     const fallback = process.platform === 'win32' ? 'Process.Kill()' : 'SIGTERM';
@@ -135,7 +204,6 @@ if (argv[0] === 'team') {
     process.stdout.write(usage);
     process.exit(0);
   }
-  const { readFileSync } = await import('node:fs');
   const { writeFileAtomic } = await import('../src/fs-atomic.mjs');
   const cfg = await import('../src/config.mjs');
   const readSettings = () => {
@@ -186,11 +254,8 @@ if (argv[0] === 'team') {
   process.exit(2);
 }
 
-const { createLogger, DAEMON_MODE } = await import('../src/config.mjs');
-const { keepAliveOnRejection, runStdioServer } = await import('../src/boot.mjs');
-
-const log = createLogger();
-keepAliveOnRejection(log);
+if (argv[0] === 'doctor') process.exitCode = await doctor(argv.slice(1));
+else await runServer();
 
 /**
  * 三种运行方式（见 src/daemon.mjs）：
@@ -198,10 +263,16 @@ keepAliveOnRejection(log);
  *   DSH_MCP_DAEMON=1    转发进程：连上（必要时拉起）常驻进程，只搬字节；起不来就退回下面的普通模式；
  *   默认                本进程就是 MCP stdio 服务端，客户端断开就收尾退出。
  */
-if (argv[0] === '--daemon') {
-  const { runDaemon } = await import('../src/daemon.mjs');
-  await runDaemon({ log });
-} else {
+async function runServer() {
+  const { createLogger, DAEMON_MODE } = await import('../src/config.mjs');
+  const { keepAliveOnRejection, runStdioServer } = await import('../src/boot.mjs');
+  const log = createLogger();
+  keepAliveOnRejection(log);
+  if (argv[0] === '--daemon') {
+    const { runDaemon } = await import('../src/daemon.mjs');
+    await runDaemon({ log });
+    return;
+  }
   let daemonFallback = null;
   const proxied = DAEMON_MODE && (await (await import('../src/daemon.mjs')).runProxy({
     log,

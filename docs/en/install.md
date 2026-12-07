@@ -30,7 +30,7 @@ Then edit `~/.dsh/profiles/dsh-mcp/cordis.patch.yml`, remove its `# dsh-mcp:mana
 
 ### 2. Register the server
 
-Run the three commands in [Quick start](../../README.md#quick-start), then reconnect your client. For a manual configuration, expand the client examples below.
+Run the three commands in [Quick start](../../README.md#quick-start), then reconnect your client (`setup`, `restore`, `workspaces`, and `doctor` are also available as subcommands: `dsh-any-agent setup`, `dsh-any-agent restore`, `dsh-any-agent workspaces`, `dsh-any-agent doctor`). For a manual configuration, expand the client examples below.
 
 `setup` finds the MCP clients on your machine — **Claude Code, Claude Desktop, Codex, Cursor, Windsurf, Zed, Gemini CLI, Antigravity, opencode, VS Code** — and writes the entry into each one it finds, skipping the rest. It is safe by construction:
 
@@ -265,8 +265,9 @@ For a local checkout, use `"command": "node"` and `"args": ["/absolute/path/to/s
 
 ### 3. Verify the installation
 
-1. Reconnect the MCP server in your client and call `dsh_doctor`. If it returns, the MCP connection works. Check `dsh_bin` and `dsh_runtime` for the selected DSH and its runtime, and `profile` for the route configuration. This step makes no model request.
-2. To test the model too, open an empty folder in your client and send the prompt below. This makes one short DSH model request. A completed turn with `OK` confirms that dispatch and result retrieval work.
+1. You can run `dsh-any-agent doctor` (supports `--json` and `--lang en|zh`) directly in your terminal to check DSH discovery, runtime, profile, and daemon status before opening an MCP client.
+2. Reconnect the MCP server in your client and call `dsh_doctor`. If it returns, the MCP connection works. Check `dsh_bin` and `dsh_runtime` for the selected DSH and its runtime, and `profile` for the route configuration. This step makes no model request.
+3. To test the model too, open an empty folder in your client and send the prompt below. This makes one short DSH model request. A completed turn with `OK` confirms that dispatch and result retrieval work.
 
 > Start a `read-only` session with `dsh_start`. Pass the absolute path of the current project folder as `cwd`. Use `dsh_send` with `wait=true`, `client_run_id="install-check"`, and the prompt “Reply with exactly OK. Do not use tools.” Show me the answer, `conversation_id`, and `run_id`.
 

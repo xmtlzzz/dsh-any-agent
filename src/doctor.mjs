@@ -127,10 +127,38 @@ export function inspectLive({ dir = liveSettings().dir, level = liveSettings().l
   ];
 }
 
+const MULTIPLE_DAEMONS_FIX = L('运行 dsh-any-agent daemon status，检查 DSH_MCP_DAEMON_IGNORE_ENV。',
+  'Run dsh-any-agent daemon status and review DSH_MCP_DAEMON_IGNORE_ENV.');
+
+function inspectCliDaemons() {
+  const daemons = listDaemons();
+  const aliveDaemons = daemons.filter((d) => d.alive);
+  const staleCount = daemons.length - aliveDaemons.length;
+  const staleNote = staleCount
+    ? L(`；残留信息文件：${staleCount}`, `; stale info files: ${staleCount}`)
+    : '';
+  if (aliveDaemons.length > 1) {
+    const detail = L(`活动常驻进程数：${aliveDaemons.length}`, `active daemons: ${aliveDaemons.length}`);
+    return /** @type {const} */ (['warn', detail + staleNote, MULTIPLE_DAEMONS_FIX]);
+  }
+  const daemon = aliveDaemons[0];
+  const mode = `DSH_MCP_DAEMON=${DAEMON_MODE ? 'on' : 'off'}`;
+  const detail = daemon
+    ? L('活动常驻进程', 'active resident daemon') + ` (id=${daemon.id}, pid=${daemon.pid}, version=${daemon.version ?? '?'})`
+    : L(`没有活动常驻进程（${mode}）`, `no active resident daemon (${mode})`);
+  const fix = staleCount && !daemon
+    ? L('运行 dsh-any-agent daemon stop 清理残留信息文件', 'Run dsh-any-agent daemon stop to clean up stale info files')
+    : null;
+  return /** @type {const} */ (['ok', detail + staleNote, fix]);
+}
+
 export async function runDoctor(hub) {
   /** @type {import('./types.mjs').DoctorCheck[]} */
   const checks = [];
   const add = (id, status, detail, fix = null) => checks.push({ id, status, detail, fix });
+  /** @type {import('./types.mjs').HubRuntime} */
+  const rt = hub.runtime ?? { mode: 'direct' };
+  let registeredConversations = [];
   let dshVersion = null;
 
   try {
@@ -255,6 +283,7 @@ export async function runDoctor(hub) {
 
   try {
     const raw = readRegistry(STATE_FILE);
+    if (rt.mode === 'cli') registeredConversations = Array.isArray(raw?.conversations) ? raw.conversations : [];
     if (!raw) add('state', 'warn', STATE_FILE, L('首次保存时自动创建', 'created on first save'));
     else add(
       'state',
@@ -330,13 +359,16 @@ export async function runDoctor(hub) {
   //   重复累加，"RSS 合计"就会凭空翻几倍，把这行诊断变成误导。
   const livePids = new Set(alive.map((c) => c.proc?.pid).filter(Boolean));
   // 体检要准确数字：先异步刷新进程表（不阻塞事件循环），rssMb 读的就是刚刷新的缓存。
-  await refreshRssMap({ force: true });
+  if (rt.mode !== 'cli' || livePids.size > 0) await refreshRssMap({ force: true });
   let totalRss = 0;
   for (const pid of livePids) totalRss += rssMb(pid) ?? 0;
   add(
     'sessions',
     'ok',
-    L(`共 ${all.length} 个会话，活进程 ${livePids.size} 个`, `${all.length} conversation(s), ${livePids.size} live process(es)`) +
+    rt.mode === 'cli' ? L(
+      `离线体检（未连接运行中 MCP Hub；注册表记录 ${registeredConversations.length} 个会话）`,
+      `offline CLI check (not attached to a live MCP Hub; ${registeredConversations.length} conversation(s) in registry)`,
+    ) : L(`共 ${all.length} 个会话，活进程 ${livePids.size} 个`, `${all.length} conversation(s), ${livePids.size} live process(es)`) +
       (SHARED_PROCESS
         ? L(`（共享宿主 ${hub.hosts?.size ?? 0} 个）`, ` (${hub.hosts?.size ?? 0} shared host(s))`)
         : L('（一会话一进程）', ' (one process per conversation)')) +
@@ -351,9 +383,13 @@ export async function runDoctor(hub) {
   );
 
   // 常驻模式运行状态：区分真正走常驻、普通直连，以及常驻起不来降级到直连。
-  /** @type {import('./types.mjs').HubRuntime} */
-  const rt = hub.runtime ?? { mode: 'direct' };
-  if (rt.mode === 'daemon') {
+  if (rt.mode === 'cli') {
+    try {
+      add('daemon', ...inspectCliDaemons());
+    } catch (error) {
+      add('daemon_registry', 'warn', error.message);
+    }
+  } else if (rt.mode === 'daemon') {
     const idleLabel = DAEMON_IDLE_MS > 0 ? `${Math.round(DAEMON_IDLE_MS / 60000)}m` : 'off';
     add(
       'daemon',
@@ -388,13 +424,12 @@ export async function runDoctor(hub) {
   }
 
   try {
-    const count = listDaemons().filter((d) => d.alive).length;
+    const count = rt.mode === 'cli' ? 0 : listDaemons().filter((d) => d.alive).length;
     if (count > 1) {
       const daemon = checks.find((check) => check.id === 'daemon');
       daemon.status = 'warn';
       daemon.detail += L('；活动常驻进程数：', '; active daemons: ') + count;
-      daemon.fix = [daemon.fix, L('运行 dsh-any-agent daemon status，检查 DSH_MCP_DAEMON_IGNORE_ENV。',
-        'Run dsh-any-agent daemon status and review DSH_MCP_DAEMON_IGNORE_ENV.')].filter(Boolean).join(' ');
+      daemon.fix = [daemon.fix, MULTIPLE_DAEMONS_FIX].filter(Boolean).join(' ');
     }
   } catch (error) {
     add('daemon_registry', 'warn', error.message);
@@ -402,7 +437,7 @@ export async function runDoctor(hub) {
 
   // 工作区登记漂移检测：识别运行中的 DSH GUI 内存把 workspace.json 覆盖回去的情况。
   try {
-    const sync = missingRegisteredSessions(all);
+    const sync = missingRegisteredSessions(rt.mode === 'cli' && all.length === 0 ? registeredConversations : all);
     if (sync.skipped) {
       add('workspace_sync', 'ok', L('已关闭工作区登记（DSH_MCP_REGISTER_WORKSPACE=off）', 'workspace registration off (DSH_MCP_REGISTER_WORKSPACE=off)'));
     } else if (sync.missing.length) {

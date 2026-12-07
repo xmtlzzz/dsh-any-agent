@@ -100,7 +100,7 @@ DSH 的工具活动经 ACP 的 `session/update`（`tool_call` / `tool_call_updat
 | `conv.close` | 释放会话且未指定 `forget` | `stopped` | — |
 | `run.queued` | `dsh_send(queue=true)` 入队 | `position`、`cwd`、`client` | `prompt_preview` |
 | `run.start` | 回合开始 | `via`（send / queue / interject）、`permission`、`on_approval`、`cwd`、`client` | `prompt_preview`（≤200 字，脱敏） |
-| `tool` | 收到 `tool_call` / `tool_call_update`，且状态变化或首次收到输入 | `tool_call_id`、`name`、`kind`、`status`、`elapsed_ms` | `title`、`input_preview`（≤300 字，脱敏） |
+| `tool` | 收到 `tool_call` / `tool_call_update`，且状态变化或首次收到输入 | `tool_call_id`、`name`、`kind`、`status`、`elapsed_ms` | `title`、`input_preview`（≤300 字，脱敏）、失败时的 `error_preview`（首行，≤240 字，脱敏） |
 | `approval` | 收到 `request_permission` | `mode`（auto-allow / auto-deny / ask / read-only-deny）、`escalation`、`approval_id`（ask 时）、`tool`、`tool_call_id` | `title`、`command_preview` |
 | `approval.decided` | `dsh_approval_decide`、超时、回合结束或会话关闭 | `approval_id`、`by`（caller / timeout / turn_end / close）、`decision`、`effective` | — |
 | `interject` / `interrupt` | 插话或中断 | `mode`、`pending_run` / `busy` | `text_preview` |
@@ -134,22 +134,22 @@ DSH 的工具活动经 ACP 的 `session/update`（`tool_call` / `tool_call_updat
 
 两个查看端独立运行，只读 `live/`、`conversations.json` 和 DSH 的 `session_projcache`。显示标题依次优先使用注册表的 `titleHint`、事件中的 `title_hint`、DSH 原生标题。看板另保留原生标题，供搜索和侧栏定位使用。
 
-### 7.1 终端：`dsh-any-agent watch [conversation_id]`
+### 7.1 终端：`dsh-any-agent watch [conversation_id] [--running]`
 
-tail 一个或全部会话，按会话分组、工具行原地刷新、审批高亮。适合在宿主旁开一个终端标签。
+tail 一个或全部会话，按会话分组、工具行原地刷新、审批高亮，展示 `#步号` 与失败工具的首行 `error_preview`。`--running` 仅显示活动会话，`--once` 打印一次并退出。适合在宿主旁开一个终端标签。
 
-### 7.2 页面：`dsh-any-agent dashboard [--open]`
+### 7.2 页面：`dsh-any-agent dashboard [--open] [--detach]`
 
-- **独立进程**，与 MCP 服务进程无关，所以 §5 方案 A 的端口、生命周期问题都不存在。
+- **独立进程**，与 MCP 服务进程无关，所以 §5 方案 A 的端口、生命周期问题都不存在。支持 `--conv <id>`、`--run <id>`、`--step <N>` 直达指定目标，`--export <conv> [--run <id>] [--step <N>] [--out <file>]` 命令行离线导出，以及 `--detach` / `status` / `stop` 后台运行与停止。
 - 只绑定 `127.0.0.1`、随机端口；启动时生成一次性 token，放在打印出来的 URL 里；校验 `Host` 头防 DNS rebinding；只提供 GET。
 - 页面由单个静态 HTML 文件组成，通过 SSE 接收快照。有订阅时，服务端轮询文件，至少每五秒检查一次写入进程是否仍在运行。快照内容变化时才推送。无人订阅时，下次快照请求或连接会触发读取。最多同时接受 32 条事件流，积压超过 2 MiB 的连接会断开。CSP 按 SHA-256 哈希放行每个内联脚本。
-- 视图：左侧会话列表（状态、cwd、标题、最近活动），右侧当前会话的时间线（轮次 → 工具 → 审批 → 结束摘要）。
-  - 实现：中间是回合时间线，每次工具调用带一根时间条，长回合在卡片内部滚动；右栏是概览、Token 消耗、工具分布、涉及文件、审批。`--open` 直接用默认浏览器打开。
-- 点击顶部状态计数，或搜索命令、提示词、错误，可筛选左侧会话。点击右栏的工具或文件可筛选时间线，点击 token 柱可跳到对应回合。
-- 工具、审批、插话和中断在各自回合中从 1 开始编号。工具状态更新和审批裁决沿用原编号。查看器每回合最多保留 300 步，因此首个可见编号可能大于 1。展开任一步骤可查看已记录的预览和元数据。列表上方的彩色时间条可跳转到对应步骤（耗时较长的步骤更宽；超过 40 步时自动归并成 40 段概览并按失败/中断/运行中/审批优先级上色，同时提供问题热点按钮与 `#步号` 回车直跳）。
-- **单任务**只显示一个回合，步骤列表随页面滚动。点击 **← 全部回合** 返回会话。链接使用 URL 片段。`#conv=<id>` 定位会话，`#conv=<id>&run=<id>` 定位回合，追加 `&step=N` 展开指定步骤，追加 `&view=task` 使用单任务布局。简写 `#step=N` 定位单任务视图中的回合，或当前会话的最新回合。跳转时会清除挡住所选目标的筛选，并等待尚未到达的实时步骤。
+- 视图：左侧会话列表（状态、cwd、标题、最近活动与待关注徽标），右侧当前会话的时间线（轮次 → 工具 → 审批 → 结束摘要）。
+  - 实现：中间是回合时间线，每次工具调用带一根时间条，失败工具内联显示脱敏后的首行 `error_preview`，长回合在卡片内部滚动；右栏是概览、Token 消耗、工具分布、涉及文件、审批。`--open` 直接用默认浏览器打开。
+- 点击顶部状态计数（含「待关注」筛选：待审批、单工具运行 ≥60 秒、写者退出中断），或搜索命令、提示词、错误，可筛选左侧会话；回合内同步给出卡住/异常诊断提示条。点击右栏的工具或文件可筛选时间线，点击 token 柱可跳到对应回合。
+- 工具、审批、插话和中断在各自回合中从 1 开始编号。工具状态更新和审批裁决沿用原编号。查看器每回合最多保留 300 步，因此首个可见编号可能大于 1。展开任一步骤可查看已记录的预览（含 `error_preview`）和元数据。列表上方的彩色时间条可跳转到对应步骤（耗时较长的步骤更宽；超过 40 步时自动归并成 40 段概览并按失败/中断/运行中/审批优先级上色，同时提供问题热点按钮与 `#步号` 回车直跳）。
+- **单任务**只显示一个回合，步骤列表随页面滚动。点击 **← 全部回合** 返回会话。链接使用 URL 片段。`#conv=<id>` 定位会话，`#conv=<id>&run=<id>` 定位回合，追加 `&step=N` 展开指定步骤，追加 `&view=task` 使用单任务布局。简写 `#step=N` 定位单任务视图中的回合，或当前会话的最新回合。跳转时会清除挡住所选目标的筛选，并等待尚未到达的实时步骤；复制链接会显示确认提示。
 - **在 DSH 中定位**显示工作区文件夹和侧栏原生标题。可复制提示词片段到 DSH 搜索框，或复制 `dsh tui --resume <id>` 按 ID 精确定位。步骤详情显示 DSH 轨迹的轮次，并可复制简短的轨迹搜索词。实时提示根据已记录的回合状态和写者是否存活给出。MCP 持锁时，GUI 只读打开。打开未加锁的会话后，GUI 可能持锁直到 DSH 重启。离线快照省略实时写锁提示。见 [GUI 写锁说明第 3.10–3.12 节](caveats.md)。
-- **导出**下载当前回合的独立 HTML 快照，并在可用时保存选中的步骤。需要鉴权的 `GET /export` 接受 `conv` 和可选的 `run`、`step`、`lang` 参数。省略 `run` 可导出指定会话。单回合导出的用量只来自该回合。快照省去看板访问凭据和进程元数据。可执行脚本继续由 CSP 的 SHA-256 哈希放行，离线 CSP 禁止网络连接。单回合文件中的 `#step=N` 优先于导出时保存的步骤。
+- **导出**支持在回合标题栏点 **导出** 下载单回合 HTML 快照，或在会话顶部点 **导出会话** 下载整会话快照，也可通过 `dsh-any-agent dashboard --export <conv>` 离线生成。需要鉴权的 `GET /export` 接受 `conv` 和可选的 `run`、`step`、`lang` 参数。省略 `run` 可导出指定会话。单回合导出的用量只来自该回合。快照省去看板访问凭据、URL token 参数与进程元数据。可执行脚本继续由 CSP 的 SHA-256 哈希放行，离线 CSP 禁止网络连接。单回合文件中的 `#step=N` 优先于导出时保存的步骤。
 - 按 `p` 暂停或恢复更新。选中文字时，新快照也会暂存，直到取消选择；小圆点提示有更新等待显示。按 `/` 搜索，`Escape` 清除，`j` / `k` 切换可见会话。主题默认跟随系统，手动选择后会记住。连接中断时，可通过提示栏手动重连。
 
 ### 7.3 界面语言
@@ -172,7 +172,7 @@ tail 一个或全部会话，按会话分组、工具行原地刷新、审批高
 2. 所有字符串字段过 `sanitizeApprovalContext`，再按字段截断。
 3. （实现）默认 `detail`：只多出脱敏后的短预览，暴露面不超过哨兵；`meta` 去掉这些预览，`off` 完全不写。
 4. **为什么不做控制面**：待决审批、插话、中断的状态都在某个服务进程的内存里（`pendingApprovals` 等）。独立的 dashboard 进程要操作它们，只能再开一条反向通道（例如服务进程监视一个命令目录），这等于给"能写本地文件的任何东西"开了一个批准提权的口子，需要单独的鉴权设计，和"轻量"的定位不符。
-5. dashboard 只监听回环地址，token 只在启动时打印，不落盘。
+5. dashboard 只监听回环地址；前台运行模式下 token 只在启动时打印，不落盘。仅在使用 `--detach` 后台模式时将地址写入权限为 `0o600` 的 `<状态目录>/dashboard.json`，`dashboard stop` 会核实进程启动时间后终止并清理该文件。
 
 ## 10. 测试
 

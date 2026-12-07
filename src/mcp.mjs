@@ -52,7 +52,7 @@ export const INSTRUCTIONS = `本服务把 DeepSeek Harness (DSH) 当作可长期
 
 【三个 id】conversation_id = 长期会话（进程只是缓存，回收/崩溃后下次派活自动 resume）；run_id = 一次派活；cursor = dsh_read 的增量游标。
 
-【流程】dsh_start(cwd?) → dsh_send(conversation_id, prompt) 默认不阻塞，立刻返回 run_id + sentinel_file → 等哨兵 → 读哨兵或 dsh_get 验收 → dsh_review。随时可用 dsh_status / dsh_read / dsh_list(only_running=true)。用完 dsh_release。
+【流程】dsh_start(cwd?) → dsh_send(conversation_id, prompt) 默认不阻塞，立刻返回 run_id + sentinel_file → 等哨兵后验收，或用 dsh_get(wait_ms) 等完成或待决审批 → dsh_review。随时可用 dsh_status / dsh_read / dsh_list(only_running=true)。用完 dsh_release。
 
 【等结果】ask 模式用回执里的等待命令；CHECK_INBOX 时查 dsh_inbox、裁决后继续等。每个回合结束（成功/失败/取消）都会原子写出哨兵 JSON。用你的**后台任务**等它出现（收据里给了现成命令：sentinel_file_posix 给 Bash，sentinel_wait_powershell 给 PowerShell），文件一到宿主就唤醒你；读它拿 status 与 result（Windows PowerShell 读取要 -Encoding UTF8，收据里有 sentinel_read_powershell）。wait=true 会原地阻塞，等超时只转后台、不取消回合。只有调用带 progressToken 时才发进度通知。
 
@@ -283,7 +283,7 @@ export function createMcpServer({
         return;
       case 'tools/call': {
         const name = params?.name;
-        const args = params?.arguments === undefined ? {} : params.arguments;
+        let args = params?.arguments === undefined ? {} : params.arguments;
         if (typeof name !== 'string' || !isObject(args)) {
           fail(id, -32602, 'tools/call requires a name and object arguments');
           return;
@@ -296,6 +296,8 @@ export function createMcpServer({
           return;
         }
         const schema = toolSchemas.get(name);
+        // Treat null as the default while advertising wait_ms as an optional number.
+        if (name === 'dsh_get' && args.wait_ms === null) args = { ...args, wait_ms: 0 };
         const invalid = schemaIssue(schema?.inputSchema, args, 'arguments');
         if (invalid) {
           ok({ content: [{ type: 'text', text: L(`参数校验失败（${invalid}）`, invalid) }], isError: true });

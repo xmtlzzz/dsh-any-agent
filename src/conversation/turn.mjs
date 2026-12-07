@@ -66,6 +66,7 @@ export function cancelUnstartedRun(conv, ctx, run, message) {
   activity.endRun(run.run_id, { status: 'cancelled', stop_reason: 'cancelled' }, message);
   const file = hub.writeRunSentinel?.(conv.id, run);
   run.result.sentinel_file = file ?? hub.runSentinelPath?.(conv.id, run.run_id) ?? null;
+  conv.notifyRunWaiters({ kind: 'run_settled', run_id: run.run_id, status: run.status });
 }
 
 /** 启动阶段失败或发出前取消时的统一收尾：唤醒等待者 + 写哨兵。
@@ -95,6 +96,7 @@ export async function settleFailedRun(conv, ctx, runRecord, error, { status = 'e
   } catch (e) {
     runRecord.result.sentinel_error = L(`写完成哨兵失败: ${e.message}`, `Failed to write completion sentinel: ${e.message}`);
   }
+  conv.notifyRunWaiters({ kind: 'run_settled', run_id: runRecord.run_id, status: runRecord.status });
   try { await hub.save?.(); } catch {}
   return runRecord.result;
 }
@@ -273,10 +275,13 @@ async function finalizeTurnBody(conv, ctx, { runRecord, c, before, t0, reasoning
   } finally {
     conv.collector = null;
     conv.currentTool = null;
+    conv.currentToolId = null;
+    conv.currentToolStartedAt = 0;
     cancelPendingApprovals(conv, 'turn_end', isForgotten(conv.id) ? undefined : activity);
     activity.finishUsage(runRecord.run_id, { flush: false });
     if (conv.currentRun === runRecord) conv.currentRun = null;
     conv.busy = false;
+    conv.notifyRunWaiters({ kind: 'run_settled', run_id: runRecord.run_id, status: runRecord.status });
     wakeIdleWaiters(conv, scheduleDrain);
   }
 }
@@ -309,6 +314,7 @@ export async function runTurn(
 
   conv.busy = true;
   conv.lastUsedAt = now();
+  conv.lastProgressAt = conv.lastUsedAt;
   setUndispatched(runRecord);
   resetCancelBeforeDispatch();
   let cancelledBeforeDispatch = false;
@@ -321,6 +327,11 @@ export async function runTurn(
     proc = liveProc;
     assertNotForgotten();
     cancelledBeforeDispatch = isCancelledBeforeDispatch();
+    if (!cancelledBeforeDispatch) {
+      conv.currentTurn += 1;
+      runRecord.turn = conv.currentTurn;
+      hub.markRunStarted?.(conv.id, runRecord);
+    }
   } catch (e) {
     setUndispatched(null);
     if (proc) await conv.close().catch(() => {});
@@ -343,10 +354,11 @@ export async function runTurn(
     );
   }
 
-  conv.currentTurn += 1;
   conv.turnStartedAt = now();
   conv.turnOutChars = 0;
   conv.currentTool = null;
+  conv.currentToolId = null;
+  conv.currentToolStartedAt = 0;
   conv.pushOut('user', text.length > MAX_PROMPT_ECHO ? `${text.slice(0, MAX_PROMPT_ECHO)}${L('…（已截断）', '… (truncated)')}` : text);
   conv.pushOut('turn', L(`第 ${conv.currentTurn} 轮开始`, `Turn ${conv.currentTurn} started`), { phase: 'start' });
   activity.startTurn(runRecord.run_id, text, { via, permission: conv.permission, on_approval: conv.onApproval, cwd: conv.cwd });
