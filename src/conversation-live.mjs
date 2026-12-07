@@ -26,6 +26,10 @@ export class ConversationLive {
    * 单独放在这里而不是回合收集器里：收集器的 tools 会原样进 tools_used，不能混入新字段。
    */
   #liveTools = new Map();
+  /** 与看板 LiveState 一致的每回合 1-based 步号计数（工具首次出现、审批、插话、中断各占一步）。 */
+  #stepRunId = null;
+  #stepCount = 0;
+  #toolSteps = new Map();
 
   constructor(conversationId, context) {
     this.id = conversationId;
@@ -33,17 +37,33 @@ export class ConversationLive {
   }
 
   emit(type, fields = {}, detail = null) {
-    emitLive(this.id, type, { ...this.context(), ...fields }, detail);
+    const payload = { ...this.context(), ...fields };
+    if ((type === 'interject' || type === 'interrupt') && payload.run && payload.run === this.#stepRunId) {
+      this.#stepCount += 1;
+    }
+    emitLive(this.id, type, payload, detail);
   }
 
   startTurn(runId, text, fields) {
     const { turn } = this.context();
     this.#liveTools.clear();
+    this.#stepRunId = runId;
+    this.#stepCount = 0;
+    this.#toolSteps.clear();
     // live 关闭时不读投影缓存（emitLive 会直接丢弃，读了也白读）。
     this.#liveUsage = liveSettings().level === 'off'
       ? null
       : { runId, turn, base: this.#readTokenUsage()?.totals ?? null, at: 0, last: '' };
     this.emit('run.start', fields, { prompt_preview: livePreview(text, 200) });
+  }
+
+  stepCount(runId) {
+    return runId && runId === this.#stepRunId ? this.#stepCount : null;
+  }
+
+  toolSteps(runId) {
+    if (!runId || runId !== this.#stepRunId || !this.#toolSteps.size) return null;
+    return Object.fromEntries(this.#toolSteps);
   }
 
   finishUsage(runId, { flush = true } = {}) {
@@ -118,6 +138,10 @@ export class ConversationLive {
    */
   tool(id, merged, rawUpdate) {
     const seen = this.#liveTools.get(id);
+    if (!seen && !this.#toolSteps.has(id) && this.context().run === this.#stepRunId) {
+      this.#stepCount += 1;
+      this.#toolSteps.set(id, this.#stepCount);
+    }
     const hasInput = merged.input !== undefined && merged.input !== null;
     const status = merged.status ?? null;
     const errorPreview = status === 'failed' && liveSettings().level === 'detail' ? extractToolError(rawUpdate) : null;
@@ -146,6 +170,7 @@ export class ConversationLive {
   }
 
   approvalRequested(toolCall, description, mode, extra = {}) {
+    if (this.context().run === this.#stepRunId) this.#stepCount += 1;
     const input = toolCall.rawInput ?? toolCall.input ?? null;
     this.emit(
       'approval',

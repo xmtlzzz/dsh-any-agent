@@ -152,16 +152,26 @@ if (argv[0] === 'daemon') {
     const { listDaemons } = await import('../src/daemon-info.mjs');
     const { refreshRssMap, rssMb } = await import('../src/procstat.mjs');
     const list = listDaemons();
-    if (list.some((d) => d.alive)) await refreshRssMap({ force: true });
+    let liveStats = list.map(() => null);
+    if (list.some((d) => d.alive)) {
+      const { queryDaemonStatus } = await import('../src/daemon.mjs');
+      [, liveStats] = await Promise.all([
+        refreshRssMap({ force: true }),
+        Promise.all(list.map((d) => (d.alive ? queryDaemonStatus(d) : Promise.resolve(null)))),
+      ]);
+    }
     if (!list.length) {
       process.stdout.write(L('当前没有正在运行的常驻进程。\n', 'No resident daemon processes found.\n'));
     } else {
       process.stdout.write(L('常驻进程列表：\n', 'Resident daemon processes:\n'));
-      for (const d of list) {
+      for (const [i, d] of list.entries()) {
         const st = d.alive ? L('运行中', 'running') : L('已退出(残留信息文件)', 'stopped (stale info file)');
         const rss = d.alive ? rssMb(d.pid) : null;
+        const live = liveStats[i];
         const fields = [
           d.id, `pid=${d.pid ?? '?'}`, `v${d.version ?? '?'}`, st,
+          live != null && `clients=${live.clients}`,
+          live != null && live.running > 0 && `running=${live.running}`,
           d.permission && `permission=${d.permission}`,
           d.profile && `profile=${d.profile}`,
           rss != null && `rss=${rss}MB`,

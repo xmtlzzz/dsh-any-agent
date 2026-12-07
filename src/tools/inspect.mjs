@@ -144,8 +144,21 @@ export function createInspectHandlers(hub) {
       const capRaw = Number(args.max_chars);
       const cap = Number.isFinite(capRaw) && capRaw > 0 ? Math.floor(capRaw) : 0;
       const truncated = cap > 0 && answerFull.length > cap;
+      const stepCount = run
+        ? (run.status === 'running'
+          ? (conv.runStepCount?.(run.run_id) ?? (Number.isInteger(run.step_count) ? run.step_count : null))
+          : (Number.isInteger(run.step_count) ? run.step_count : (conv.runStepCount?.(run.run_id) ?? null)))
+        : null;
+      const toolSteps = run
+        ? (run.status === 'running'
+          ? (conv.runToolSteps?.(run.run_id) ?? (run.tool_steps && typeof run.tool_steps === 'object' ? run.tool_steps : null))
+          : (run.tool_steps && typeof run.tool_steps === 'object' ? run.tool_steps : (conv.runToolSteps?.(run.run_id) ?? null)))
+        : null;
       if (run) {
-        const turnLabel = Number.isInteger(run.turn) ? L(`（第 ${run.turn} 轮）`, ` (turn ${run.turn})`) : '';
+        const metaParts = [];
+        if (Number.isInteger(run.turn)) metaParts.push(L(`第 ${run.turn} 轮`, `turn ${run.turn}`));
+        if (Number.isInteger(stepCount) && stepCount > 0) metaParts.push(L(`共 ${stepCount} 步`, `${stepCount} step(s)`));
+        const turnLabel = metaParts.length ? L(`（${metaParts.join('，')}）`, ` (${metaParts.join(', ')})`) : '';
         meta.push('');
         meta.push(
           L(`回合 ${run.run_id}${turnLabel}: 状态=${run.status}`, `Run ${run.run_id}${turnLabel}: status=${run.status}`) +
@@ -173,6 +186,15 @@ export function createInspectHandlers(hub) {
           meta.push(L(`  （思考 ${run.result.thinking_stats.chars} 字已隐藏）`, `  (${run.result.thinking_stats.chars} chars of reasoning hidden)`));
         }
         if (run.result?.error) meta.push(L(`  ⚠️ 失败: ${run.result.error}`, `  ⚠️ Failed: ${run.result.error}`));
+        const failedSteps = Array.isArray(run.result?.tools_used) && toolSteps
+          ? run.result.tools_used
+            .map((t) => ({ t, step: toolSteps[t?.id] }))
+            .filter(({ t, step }) => t?.status === 'failed' && Number.isInteger(step))
+          : [];
+        if (failedSteps.length) {
+          const list = failedSteps.map(({ t, step }) => `#${step} ${t.name ?? t.title ?? t.id}`).join(', ');
+          meta.push(L(`  失败步骤: ${list}`, `  Failed steps: ${list}`));
+        }
         if (run.result?.git_snapshot_incomplete) {
           meta.push(L('  已恢复回合结果，最终 Git 快照未完成。', '  Turn result recovered before the final Git snapshot completed.'));
         }
@@ -190,6 +212,8 @@ export function createInspectHandlers(hub) {
             source: runSource,
             status: run.status,
             turn: Number.isInteger(run.turn) ? run.turn : null,
+            step_count: Number.isInteger(stepCount) ? stepCount : null,
+            tool_steps: toolSteps,
             started_at: run.started_at ? new Date(run.started_at).toISOString() : null,
             ended_at: run.ended_at ? new Date(run.ended_at).toISOString() : null,
             elapsed_ms: run.elapsed_ms,

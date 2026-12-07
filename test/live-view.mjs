@@ -1121,6 +1121,23 @@ try {
         assert.equal(reused.searchParams.get('lang'), 'zh');
         assert.deepEqual(Object.fromEntries(new URLSearchParams(reused.hash.slice(1))), { run, step: '1', view: 'task' });
         assert.equal(JSON.parse(fs.readFileSync(dashFile, 'utf8')).pid, state.pid);
+        let openedUrl = null;
+        let reuseOut = '';
+        let reuseErr = '';
+        const reuseCode = await runDashboard(['--open', '--dir', liveDir, '--conv', conv, '--step', '1', '--lang', 'en'], {
+          out: { write(s) { reuseOut += s; } },
+          err: { write(s) { reuseErr += s; } },
+          stateFile,
+          openUrl: async (target) => { openedUrl = target; return true; },
+        });
+        assert.equal(reuseCode, 0, reuseErr);
+        assert.match(reuseOut, /Reusing detached dashboard/);
+        assert.ok(openedUrl);
+        const opened = new URL(openedUrl);
+        assert.equal(opened.host, url.host);
+        assert.equal(opened.searchParams.get('t'), state.token);
+        assert.deepEqual(Object.fromEntries(new URLSearchParams(opened.hash.slice(1))), { conv, step: '1', view: 'task' });
+        assert.equal(JSON.parse(fs.readFileSync(dashFile, 'utf8')).pid, state.pid);
         const status = cli('status');
         assert.equal(status.status, 0, status.stderr);
         for (const value of ['running', String(state.pid), liveDir, state.started_at, url.href.split('#')[0]]) assert.ok(status.stdout.includes(value));

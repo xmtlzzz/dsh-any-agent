@@ -480,6 +480,7 @@ console.log('\n[4b] dsh_get waiting, turn numbers and attention cues');
   const finished = local.dsh_get(waitArgs);
   const diskFinished = remote.dsh_get(waitArgs);
   await Promise.resolve();
+  update('bad-tool', 'failed');
   proc.end();
   for (const response of await Promise.all([finished, diskFinished])) {
     check(`dsh_get returns the terminal turn early from ${response.structured.run.source}`, () => {
@@ -487,12 +488,20 @@ console.log('\n[4b] dsh_get waiting, turn numbers and attention cues');
       assert.ok(response.structured.waited_ms >= 0 && response.structured.waited_ms < waitArgs.wait_ms);
       assert.equal(response.structured.run.status, 'done');
       assert.equal(response.structured.run.turn, 1);
+      assert.equal(response.structured.run.step_count, 4);
+      assert.deepEqual(response.structured.run.tool_steps, { 'old-tool': 2, 'current-tool': 3, 'bad-tool': 4 });
+      assert.match(response.text, /#4 bad-tool/);
       assert.equal(response.structured.busy, false);
     });
   }
+  const compactedSteps = await local.dsh_get({ ...args, max_chars: 100 });
+  check('dsh_get(max_chars) preserves tool step indices', () => {
+    assert.deepEqual(compactedSteps.structured.run.tool_steps, { 'old-tool': 2, 'current-tool': 3, 'bad-tool': 4 });
+  });
   const reloaded = await remote.dsh_status(args);
-  check('dsh_status recovers the turn number from disk', () => {
+  check('dsh_status recovers the turn number and step count from disk', () => {
     assert.equal(reloaded.structured.run.turn, 1);
+    assert.equal(reloaded.structured.run.step_count, 4);
     assert.equal(reloaded.structured.attention, null);
     assert.equal(c.runWaiters.size, 0);
   });

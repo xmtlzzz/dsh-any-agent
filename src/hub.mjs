@@ -270,6 +270,8 @@ export class Hub {
       started_at: run.started_at ?? null,
       start_order: run.start_order ?? null,
       turn: Number.isInteger(run.turn) ? run.turn : null,
+      step_count: Number.isInteger(run.step_count) ? run.step_count : null,
+      tool_steps: run.tool_steps && typeof run.tool_steps === 'object' ? run.tool_steps : null,
       ended_at: now(),
     };
     record.result = attachReview(

@@ -174,7 +174,15 @@ async function finalizeTurnBody(conv, ctx, { runRecord, c, before, t0, reasoning
     attachReview(result, { conversationId: conv.id, run: runRecord, mode: reviewMode, permission: conv.permission });
   let endEmitted = false;
 
+  const syncSteps = () => {
+    const count = activity.stepCount?.(runRecord.run_id);
+    if (Number.isInteger(count)) runRecord.step_count = count;
+    const steps = activity.toolSteps?.(runRecord.run_id);
+    if (steps) runRecord.tool_steps = steps;
+  };
+
   try {
+    syncSteps();
     /** @type {Record<string, any>} */
     const result = {
       conversation_id: conv.id,
@@ -252,6 +260,7 @@ async function finalizeTurnBody(conv, ctx, { runRecord, c, before, t0, reasoning
     runRecord.ended_at = now();
     runRecord.elapsed_ms = runRecord.ended_at - t0;
     runRecord.status = 'error';
+    syncSteps();
     runRecord.error = L(`回合收尾异常: ${e.message}`, `Turn finalization error: ${e.message}`);
     if (!endEmitted && !isForgotten(conv.id)) {
       activity.endRun(runRecord.run_id, { status: 'error', stop_reason: 'error', duration_ms: runRecord.elapsed_ms }, runRecord.error);

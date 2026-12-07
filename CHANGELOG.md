@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.6] — 2026-12-07
+
+- Upgraded the live read-only dashboard with numbered per-run timelines (`#1`, `#2`, …), compact overview strips (auto-bucketing runs over 40 steps into 40 severity-colored bins with clickable hotspot chips and a `#step` jump box), single-task focus view (`#conv=...&run=...&step=N&view=task`), token-free offline HTML snapshot exports for single runs and whole conversations (`GET /export` and `dashboard --export <conv>`), inline redacted first-line error previews (`error_preview`) for failed tools, stuck/attention diagnostics (pending approvals, tools running ≥60s, interrupted writers), copy-link confirmation toasts, and a **Locate in DSH** inspector panel (workspace, native DSH title, copyable DSH Search excerpt, `dsh tui --resume` command, Trajectory turn/filter clues, and live write-lock guidance).
+- Added CLI quality-of-life upgrades: bilingual offline `dsh-any-agent doctor [--json] [--lang zh|en]` (plus a post-apply hint in `setup`), unified subcommand forwarding for `dsh-any-agent setup | restore | workspaces` while preserving all standalone binaries, `watch --running` with `#step` numbers and failed error previews, `dashboard --conv/--run/--step` deep-linking, `dashboard --detach | status | stop` (reused automatically by `dashboard --open` for the same live directory while keeping foreground mode token-free on disk), and enriched `dsh-any-agent daemon status` (live connected client count via the authenticated control channel, permission tier, profile, RSS, start time, and log path).
+- Extended the MCP dispatch tools while keeping the 15-tool surface and `SENTINEL_SCHEMA=1` compatible: `dsh_get` now accepts optional `wait_ms` (`0–120000`) with event-driven settlement and early pending-approval wake-up, persists and aligns `turn`, `step_count`, and `tool_steps` (`#step` indices per tool call) across memory and sentinels (highlighting failed `#step` entries), and `dsh_list` / `dsh_status` surface `pending_approval_count`, `tool_elapsed_ms`, and `attention` warnings for pending approvals, slow tools, or stalled runs.
+
 ## [0.8.5] — 2026-12-01
 
 - Deduplicated live dashboard SSE snapshots on unchanged polls while keeping periodic writer-liveness checks and preserving `generated_at` on published frames.
@@ -1805,7 +1811,8 @@ First public release, published to npm as [`dsh-any-agent`](https://www.npmjs.co
   profiles, sessions and client configs. The product name changed; the on-disk
   contract did not. See the README FAQ.
 
-[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.5...HEAD
+[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.6...HEAD
+[0.8.6]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.5...v0.8.6
 [0.8.5]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.2...v0.8.3

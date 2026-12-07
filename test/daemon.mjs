@@ -155,7 +155,7 @@ try {
       const r = spawnSync(process.execPath, [cli, 'daemon', 'status'], {
         encoding: 'utf8', env: { ...statusEnv, DSH_MCP_LANG: lang }, timeout: 35000,
       });
-      const fields = [info.slice(7, -5), `pid=${record.pid}`, `v${record.version}`, running,
+      const fields = [info.slice(7, -5), `pid=${record.pid}`, `v${record.version}`, running, 'clients=1',
         `permission=${record.permission}`, `profile=${record.profile}`, `started=${record.started_at}`, `log=${record.log_file}`];
       if (r.status !== 0 || !fields.every((field) => r.stdout.includes(field)) || !/rss=\d+MB/.test(r.stdout)) {
         throw new Error(r.stderr || r.stdout || String(r.error));
@@ -193,6 +193,17 @@ try {
   // 同配置的第三个客户端后连上来。客户端名以前是进程级的一个值，会被它顶掉，b 派的活就记到它名下了。
   const d = track(new McpClient({ env: baseEnv, clientInfo: { name: 'third-client', version: '1' } }).start());
   await d.initialize();
+  await check('daemon status reports live connected client count over authenticated control channel', () => {
+    const r = spawnSync(process.execPath, [cli, 'daemon', 'status'], {
+      encoding: 'utf8', env: statusEnv, timeout: 35000,
+    });
+    const line = r.stdout.split(/\r?\n/).find((l) => l.includes(`pid=${daemonPid}`));
+    return r.status === 0 && Boolean(line && line.includes('clients=2'));
+  });
+  await check('unauthenticated status control query receives no response', async () => {
+    const unauth = await rawProbe(record.path, JSON.stringify({ dsh_any_agent_auth: 'wrong', control: 'status' }));
+    return unauth === '';
+  });
   const bStarted = await b.callTool('dsh_start', { cwd: root });
   const bConv = bStarted?.structuredContent?.conversation_id;
   // 假 ACP 的会话 id 固定是 fake-session，a、b 的会话写进同一个事件文件：按先后取各自那条 conv.open。

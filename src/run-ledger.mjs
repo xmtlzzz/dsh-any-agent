@@ -77,6 +77,8 @@ export class RunLedger {
       review_mode: /** @type {'off' | 'advisory'} */ (normalizeReviewMode(review, sessionReview)),
       started_at: null,
       turn: null,
+      step_count: null,
+      tool_steps: null,
       ended_at: null,
       elapsed_ms: null,
       result: null,

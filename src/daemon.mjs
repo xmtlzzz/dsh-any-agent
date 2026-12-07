@@ -318,6 +318,15 @@ export async function runDaemon({ log }) {
         setImmediate(() => stopDaemon?.('daemon stop'));
         return;
       }
+      if (control === 'status') {
+        const running = [...hub.conversations.values()].filter((c) => c.busy).length;
+        socket.end(AUTH_ACK + JSON.stringify({
+          clients: connections,
+          conversations: hub.conversations.size,
+          running,
+        }) + '\n');
+        return;
+      }
       if (control) {
         socket.destroy();
         return;
@@ -404,6 +413,51 @@ export async function runDaemon({ log }) {
     }, Math.max(200, Math.min(30_000, Math.floor(DAEMON_IDLE_MS / 3))));
     timer.unref?.();
   }
+}
+
+/**
+ * 通过带令牌的本机控制通道查询常驻进程运行期计数（当前连接的 MCP 客户端数、会话数、运行中回合数）。
+ * 兼容旧版常驻进程（不识别 status 时连接直接关闭，返回 null）。
+ * @returns {Promise<{clients:number, conversations:number, running:number}|null>}
+ */
+export async function queryDaemonStatus(d, { timeoutMs = 800 } = {}) {
+  const info = readInfo(d);
+  if (!info?.token) return null;
+  const socket = await connectAuth(
+    info.path || endpointPath(d.id),
+    { dsh_any_agent_auth: info.token, control: 'status' },
+    timeoutMs,
+  );
+  if (!socket) return null;
+  return await new Promise((resolve) => {
+    let settled = false;
+    let buf = Buffer.alloc(0);
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(val);
+    };
+    const timer = setTimeout(() => done(null), timeoutMs);
+    socket.on('data', (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      if (buf.length > MAX_AUTH_LINE) return done(null);
+      const nl = buf.indexOf(0x0a);
+      if (nl < 0) return;
+      try {
+        const parsed = JSON.parse(buf.subarray(0, nl).toString('utf8'));
+        if (Number.isInteger(parsed?.clients) && Number.isInteger(parsed?.conversations) && Number.isInteger(parsed?.running)) {
+          done({ clients: parsed.clients, conversations: parsed.conversations, running: parsed.running });
+        } else done(null);
+      } catch {
+        done(null);
+      }
+    });
+    socket.once('error', () => done(null));
+    socket.once('close', () => done(null));
+    socket.resume();
+  });
 }
 
 async function requestShutdown(info, id, timeoutMs) {

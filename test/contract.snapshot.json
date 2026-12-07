@@ -227,6 +227,8 @@
       "start_order": "number",
       "started_at": "number",
       "status": "string",
+      "step_count": "number",
+      "tool_steps": "null",
       "turn": "number"
     },
     "interrupted": {
@@ -274,6 +276,8 @@
       "start_order": "null",
       "started_at": "number",
       "status": "string",
+      "step_count": "null",
+      "tool_steps": "null",
       "turn": "null"
     }
   }

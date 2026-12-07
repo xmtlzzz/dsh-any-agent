@@ -14,6 +14,8 @@
  * @property {number|null} started_at
  * @property {number} [start_order]
  * @property {number|null} [turn]
+ * @property {number|null} [step_count]
+ * @property {Record<string, number>|null} [tool_steps]
  * @property {number|null} ended_at
  * @property {number|null} elapsed_ms
  * @property {object|null} result
@@ -33,6 +35,8 @@
  * @property {number|null} started_at
  * @property {number|null} start_order
  * @property {number|null} [turn]
+ * @property {number|null} [step_count]
+ * @property {Record<string, number>|null} [tool_steps]
  * @property {number} ended_at
  * @property {object|null} result
  * @property {string|null} [error]

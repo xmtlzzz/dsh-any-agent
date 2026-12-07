@@ -428,6 +428,8 @@ export class Conversation {
 
   pendingReviewTicket(runId) { return pendingReviewTicketFlow(this, runId); }
   submitReview(runId, opts) { return submitReviewFlow(this, this.#ctx(), runId, opts); }
+  runStepCount(runId) { return this.#activity.stepCount(runId); }
+  runToolSteps(runId) { return this.#activity.toolSteps(runId); }
 
   notifyRunWaiters(event) {
     for (const waiter of this.runWaiters) {

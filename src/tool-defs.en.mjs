@@ -159,7 +159,7 @@ export const TOOL_TEXT_EN = {
     description:
       'Details of one conversation; with run_id, **the final result of that dispatch** (the place to collect asynchronous ' +
       'work). Without run_id it uses the most recent turn. Returns: title, workspace, permission tier, state, turn count, ' +
-      'token usage, context pressure, pending approvals, and the turn\'s full result (answer, tools, usage, error) with its ' +
+      'token usage, context pressure, pending approvals, and the turn\'s number, step count, full result (answer, step-numbered tools, usage, error) with its ' +
       '**review ticket**. The service keeps the latest 20 runs in memory. After a restart or eviction the ' +
       'result is read back from the sentinel file, which is on disk and survives restarts.',
     params: {

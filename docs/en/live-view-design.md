@@ -168,7 +168,7 @@ Both viewers come in Chinese and English: `--lang zh|en`, else `DSH_MCP_LANG`, `
 2. Every string field goes through `sanitizeApprovalContext`, then is truncated per field.
 3. The default `detail` level adds only redacted short previews, no more than the sentinels hold; `meta` drops them and `off` writes nothing.
 4. **Why no control plane**: pending approvals, interjects and interrupts live in some server process's memory (`pendingApprovals` and friends). A separate dashboard process could only act on them through a reverse channel (say, a command directory the server watches), which would hand "anything that can write a local file" a way to approve escalations. That needs its own authentication design and does not fit the lightweight scope.
-5. The dashboard listens on loopback only. In foreground mode, the token is printed at start and never written to disk; only `--detach` writes the URL to `<state dir>/dashboard.json` (`0o600`), and `dashboard stop` verifies the process start time before terminating it and removing the file.
+5. The dashboard listens on loopback only. In foreground mode, the token is printed at start and never written to disk (when a healthy detached dashboard is already running for the same live directory and `--port` is omitted, `dashboard --open` reuses it read-only). Only `--detach` writes the URL to `<state dir>/dashboard.json` (`0o600`), and `dashboard stop` verifies the process start time before terminating it and removing the file.
 
 ## 10. Tests
 

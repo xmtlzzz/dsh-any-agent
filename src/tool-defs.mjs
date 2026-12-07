@@ -264,6 +264,7 @@ export const TOOL_DEFS = [
           type: ['object', 'null'],
           properties: {
             run_id: { type: 'string' }, status: { type: 'string' }, turn: { type: ['integer', 'null'] },
+            step_count: { type: ['integer', 'null'] }, tool_steps: { type: ['object', 'null'] },
             result: { type: ['object', 'null'] }, result_available: { type: 'boolean' },
           },
           required: ['run_id', 'status', 'result'],
@@ -279,7 +280,7 @@ export const TOOL_DEFS = [
     description:
       '查看单个会话的详情；带 run_id 时**取那一次派活的最终结果**（异步模式的验收入口）。' +
       '不传 run_id 则取最近一次回合。返回：标题、工作区、权限档、状态、轮数、token 用量、' +
-      '上下文压力、待决审批，以及该回合的完整结果（正文/工具/用量/错误）和 **review 审核单**。' +
+      '上下文压力、待决审批，以及该回合的轮次、步数、完整结果（正文/带步号 `#step` 的工具列表/用量/错误）和 **review 审核单**。' +
       '**run 记录只在内存、最多保留最近 20 条**；服务重启或记录被挤掉后会从哨兵文件回读（它落盘且扛重启）。',
     inputSchema: S(
       {

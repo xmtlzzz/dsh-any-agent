@@ -347,8 +347,16 @@ async function serveDashboard(tail, port, pollMs, { file = null, onReady = undef
   }
 }
 
-/** Dashboard entry point. Foreground mode never inspects the detached state. */
-export async function runDashboard(args, { out = process.stdout, err = process.stderr, stateFile = STATE_FILE } = {}) {
+async function findRunningDetached(file, dir) {
+  const record = readDashboardState(file);
+  if (!record?.data) return null;
+  if (comparablePath(record.data.dir) !== comparablePath(dir)) return null;
+  if (await dashboardIdentity(record.data) !== 'running') return null;
+  return (await dashboardHealthy(record.data)) ? record.data : null;
+}
+
+/** Dashboard entry point. Foreground mode never writes dashboard.json; --open reuses a healthy detached instance for the same dir unless --port is explicit. */
+export async function runDashboard(args, { out = process.stdout, err = process.stderr, stateFile = STATE_FILE, openUrl = openInBrowser } = {}) {
   const { flags, positional } = parseFlags(args);
   const lang = detectLang(typeof flags.lang === 'string' ? flags.lang : null);
   if (flags.help || flags.h || args.includes('-h')) {
@@ -383,14 +391,23 @@ export async function runDashboard(args, { out = process.stdout, err = process.s
       if (!data) throw new Error(msg('无法启动或核实后台看板。', 'Could not start or verify the detached dashboard.'));
       const url = dashboardUrl(localDashboardUrl(data), lang, flags);
       out.write(msg(`后台看板 · PID ${data.pid}\n  打开: ${url}\n`, `Detached dashboard · PID ${data.pid}\n  open: ${url}\n`));
-      if (flags.open) await openInBrowser(url);
+      if (flags.open) await openUrl(url);
       return 0;
     }
     if (flags['serve-detached']) return await serveDashboard(tail, port, pollMs, { file });
+    if (flags.open && !Object.hasOwn(flags, 'port')) {
+      const running = await findRunningDetached(file, dir);
+      if (running) {
+        const url = dashboardUrl(localDashboardUrl(running), lang, flags);
+        out.write(msg(`复用后台看板 · PID ${running.pid}\n  打开: ${url}\n`, `Reusing detached dashboard · PID ${running.pid}\n  open: ${url}\n`));
+        await openUrl(url);
+        return 0;
+      }
+    }
     return await serveDashboard(tail, port, pollMs, { onReady: async (baseUrl) => {
       const url = dashboardUrl(baseUrl, lang, flags);
       out.write(DASHBOARD_BANNER[lang](url, tail.dir));
-      if (flags.open) await openInBrowser(url);
+      if (flags.open) await openUrl(url);
     } });
   } catch (error) {
     err.write(msg(`看板：${error.message}\n`, `Dashboard: ${error.message}\n`));

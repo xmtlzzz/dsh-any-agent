@@ -370,6 +370,9 @@ export function createSessionHandlers(hub, { projectDir = null } = {}) {
                 run_id: run.run_id,
                 status: run.status,
                 turn: Number.isInteger(run.turn) ? run.turn : null,
+                step_count: run.status === 'running'
+                  ? (conv.runStepCount?.(run.run_id) ?? (Number.isInteger(run.step_count) ? run.step_count : null))
+                  : (Number.isInteger(run.step_count) ? run.step_count : (conv.runStepCount?.(run.run_id) ?? null)),
                 elapsed_ms: run.elapsed_ms,
                 stop_reason: run.result?.stop_reason ?? null,
                 error: run.result?.error ?? run.error ?? null,
