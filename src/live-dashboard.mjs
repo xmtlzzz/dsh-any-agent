@@ -102,6 +102,25 @@ function selectSnapshot(view, convId, runId, stepParam, lang) {
   };
 }
 
+function redactSnapshotText(value, token) {
+  const text = value.replace(/\b(http:\/\/(?:127\.0\.0\.1|localhost):\d+\/\?t=)[\w-]+/g, '$1[redacted]');
+  return token ? text.replaceAll(token, '[redacted]') : text;
+}
+
+export function snapshotFilename(id, token = '') {
+  const safe = redactSnapshotText(id, token).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80);
+  return `dsh-timeline-${safe}.html`;
+}
+
+/** @param {ReturnType<import('./live-view/state.mjs').LiveState['view']>} view */
+export function exportSnapshotHtml(view, { conv, run = null, step = null, lang = null, html = undefined, token = '' }) {
+  const selected = selectSnapshot(view, conv, run, step, lang);
+  if (!selected) return null;
+  const data = JSON.parse(JSON.stringify(selected, (_, value) =>
+    typeof value === 'string' ? redactSnapshotText(value, token) : value));
+  return renderSnapshotHtml(html ?? readFileSync(HTML_FILE, 'utf8'), data);
+}
+
 function tokenOk(given, token) {
   if (typeof given !== 'string') return false;
   const a = Buffer.from(given);
@@ -214,22 +233,18 @@ export async function startDashboard({ tail, port = 0, pollMs = 500, token = ran
         return;
       }
       refresh(true);
-      const selected = selectSnapshot(publishedView, conv, run, params.get('step'), params.get('lang'));
-      if (!selected) {
+      const exported = exportSnapshotHtml(publishedView, { conv, run, step: params.get('step'), lang: params.get('lang'), html: page, token });
+      if (!exported) {
         res.writeHead(404, exportHeaders);
         res.end('conversation or run not found');
         return;
       }
-      // A user may have pasted their dashboard URL into a preview.
-      const redact = (value) => token ? value.replaceAll(token, '[redacted]') : value;
-      const data = JSON.parse(JSON.stringify(selected, (_, value) => typeof value === 'string' ? redact(value) : value));
-      const name = redact(run ?? conv).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80);
       res.writeHead(200, {
         ...exportHeaders,
         'Content-Type': 'text/html; charset=utf-8',
-        'Content-Disposition': 'attachment; filename="dsh-timeline-' + name + '.html"',
+        'Content-Disposition': 'attachment; filename="' + snapshotFilename(run ?? conv, token) + '"',
       });
-      res.end(renderSnapshotHtml(page, data));
+      res.end(exported);
       return;
     }
     if (url.pathname === '/events') {

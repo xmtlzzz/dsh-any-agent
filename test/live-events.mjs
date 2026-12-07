@@ -13,6 +13,7 @@ import { withBuiltinMock } from './mock-builtin.mjs';
 import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { mock } from 'node:test';
+import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -22,6 +23,7 @@ process.env.DSH_MCP_STATE = join(root, 'state.json');
 process.env.DSH_MCP_LIVE_DIR = liveDir;
 process.env.DSH_MCP_LIVE = 'detail';
 process.env.DSH_MCP_APPROVAL = 'auto-allow';
+process.env.DSH_MCP_LANG = 'zh';
 // token 用量来自 DSH 的投影缓存：指到临时 DSH_HOME，测试里自己写假的缓存文件。
 process.env.DSH_HOME = join(root, 'dsh-home');
 
@@ -127,8 +129,14 @@ try {
       { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
     ],
   });
-  update({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' });
+  update({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed', rawOutput: 'normal tool output' });
   update({ sessionUpdate: 'tool_call', toolCallId: 't2', name: 'read', kind: 'read', title: 'read src/a.ts', status: 'in_progress', rawInput: { path: 'src/a.ts' } });
+  update({ sessionUpdate: 'tool_call_update', toolCallId: 't2', status: 'failed' });
+  const errorContent = [{ type: 'image', text: 'skip image' }, ' \n', { type: 'content', content: { type: 'text', text: `\nread   denied token=${SECRET}\r\nprivate tail` } }];
+  update({ sessionUpdate: 'tool_call_update', toolCallId: 't2', content: errorContent });
+  update({ sessionUpdate: 'tool_call_update', toolCallId: 't2', status: 'failed', content: errorContent });
+  update({ sessionUpdate: 'tool_call', toolCallId: 't3', name: 'exec', status: 'failed', rawOutput: { stderr: ' \r\nprocess exited\nextra detail' } });
+  update({ sessionUpdate: 'tool_call', toolCallId: 't4', name: 'read', status: 'failed', error: { message: 'x'.repeat(250) } });
   update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'done' } });
   proc.end('end_turn');
   const result = await pending;
@@ -146,15 +154,32 @@ try {
   check('完成的工具带 elapsed_ms', () => typeof t1[t1.length - 1].elapsed_ms === 'number');
   check('工具输入预览已脱敏', () => t1[0].input_preview.includes('npm test') && !t1[0].input_preview.includes(SECRET));
   check('路径类输入取 path 字段', () => ev.find((e) => e.tool_call_id === 't2').input_preview === 'src/a.ts');
+  check('late ACP failure text is sanitized and emitted once', () => {
+    const failures = ev.filter((e) => e.tool_call_id === 't2' && e.status === 'failed');
+    assert.equal(failures.length, 2);
+    assert.equal('error_preview' in failures[0], false);
+    assert.equal(failures[1].error_preview, live.livePreview(`read   denied token=${SECRET}`, 200));
+    assert.match(failures[1].error_preview, /^read denied /);
+    assert.ok(!failures[1].error_preview.includes(SECRET));
+  });
+  check('failed tools fall back to rawOutput or error and truncate previews', () => {
+    assert.equal(ev.find((e) => e.tool_call_id === 't3').error_preview, 'process exited');
+    assert.equal(ev.find((e) => e.tool_call_id === 't4').error_preview, 'x'.repeat(200) + '…');
+    assert.ok(t1.every((e) => !('error_preview' in e)));
+  });
   const ap = ev.find((e) => e.type === 'approval');
   check('审批事件：auto-allow + 提权 + 关联工具', () => ap.mode === 'auto-allow' && ap.escalation === 'danger-full-access' && ap.tool_call_id === 't1');
   const end = ev[ev.length - 1];
-  check('run.end 汇总：状态 / 工具数 / 自动放行 / 提权', () => end.status === 'done' && end.stop_reason === 'end_turn' && end.tool_count === 2 && end.auto_approvals === 1 && end.auto_escalations === 1 && typeof end.duration_ms === 'number');
+  check('run.end 汇总：状态 / 工具数 / 自动放行 / 提权', () => end.status === 'done' && end.stop_reason === 'end_turn' && end.tool_count === 4 && end.auto_approvals === 1 && end.auto_escalations === 1 && typeof end.duration_ms === 'number');
   check('prompt 预览已脱敏', () => ev[0].prompt_preview.includes('run the tests') && !ev[0].prompt_preview.includes(SECRET));
   const raw = readFileSync(live.liveFilePath(conv.id, liveDir), 'utf8');
   check('★ 思考内容不落盘', () => !raw.includes(THOUGHT));
   check('★ 任何地方都不出现原始密钥', () => !raw.includes(SECRET));
-  check('现有输出不变：tools_used 不含 live 跟踪字段', () => result.tools_used.every((t) => !('at' in t) && !('hasInput' in t)) && result.tools_used.length === 2);
+  check('tools_used preserves the tool shape', () => {
+    assert.equal(result.tools_used.length, 4);
+    assert.deepEqual(result.tools_used[1], { id: 't2', title: 'read src/a.ts', status: 'failed', kind: 'read', name: 'read', input: { path: 'src/a.ts' } });
+    for (const tool of result.tools_used) assert.deepEqual(Object.keys(tool).sort(), ['id', 'input', 'kind', 'name', 'status', 'title']);
+  });
 
   console.log('\n[2] meta 级别：没有任何预览');
   live.configureLive({ level: 'meta' });
@@ -162,11 +187,15 @@ try {
   const pm = m.conv.prompt('secret plan: rewrite everything', { wait: true, timeoutMs: 0 });
   await m.proc.ready();
   m.conv.onUpdate({ update: { sessionUpdate: 'tool_call', toolCallId: 'm1', name: 'pwsh', kind: 'execute', title: 'pwsh: rm -rf build', status: 'in_progress', rawInput: { command: 'rm -rf build' } } });
+  m.conv.onUpdate({ update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: THOUGHT } } });
+  m.conv.onUpdate({ update: { sessionUpdate: 'tool_call_update', toolCallId: 'm1', status: 'failed', content: [{ type: 'text', text: 'meta private error' }] } });
   m.proc.end('end_turn');
   await pm;
   const metaRaw = readFileSync(live.liveFilePath('live-events-meta', liveDir), 'utf8');
   check('meta 不含 prompt / 命令 / title', () => !metaRaw.includes('secret plan') && !metaRaw.includes('rm -rf') && !metaRaw.includes('prompt_preview') && !metaRaw.includes('input_preview'));
   check('meta 仍有工具名与状态', () => events('live-events-meta').some((e) => e.type === 'tool' && e.name === 'pwsh' && e.status === 'in_progress'));
+  check('meta retains failed status and omits error previews and reasoning', () =>
+    events('live-events-meta').some((e) => e.status === 'failed') && !/error_preview|meta private error/.test(metaRaw) && !metaRaw.includes(THOUGHT));
   // 真实 DSH：没有 name，工具名在 title 里
   const m2 = makeConv('live-events-meta-title');
   const pm2 = m2.conv.prompt('x', { wait: true, timeoutMs: 0 });

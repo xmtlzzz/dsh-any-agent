@@ -90,6 +90,7 @@ export const TEXT = {
     runEscalations: (n) => `⚠${n} 提权`,
     earlier: (n) => `…前面还有 ${n} 条`,
     noMatch: (q) => `没有匹配 ${q} 的会话。`,
+    noRunning: '没有运行中、排队或待审批的会话。',
     empty: '还没有任何事件。派一次活（dsh_send）之后这里就会出现。',
     approval: '审批',
     waiting: ' → 等待裁决',
@@ -117,6 +118,7 @@ export const TEXT = {
     runEscalations: (n) => `⚠${n} escalation${n === 1 ? '' : 's'}`,
     earlier: (n) => `…${n} earlier`,
     noMatch: (q) => `No conversation matches ${q}.`,
+    noRunning: 'No conversations are running, queued, or awaiting approval.',
     empty: 'No events yet. Dispatch something (dsh_send) and it shows up here.',
     approval: 'approval',
     waiting: ' → awaiting decision',
@@ -203,7 +205,8 @@ function renderItem(it, { warn, bad, good, dim }, cwd, L = TEXT.zh) {
   if (it.kind === 'tool') {
     const st = it.status === 'completed' ? good('✓') : it.status === 'failed' ? bad('✗') : it.status === 'unfinished' ? dim('·') : warn('▶');
     const what = relToCwd(it.input_preview ?? (it.title !== it.name ? it.title : '') ?? '', cwd);
-    return `${st} ${it.name ?? it.title ?? it.id ?? 'tool'}${what ? `  ${dim(clip(what, 70))}` : ''}${it.elapsed_ms != null ? `  ${dim(fmtMs(it.elapsed_ms))}` : ''}`;
+    const error = it.status === 'failed' && it.error_preview ? `  ${bad('→ ' + clip(it.error_preview, 90))}` : '';
+    return `${st} ${it.name ?? it.title ?? it.id ?? 'tool'}${what ? `  ${dim(clip(what, 70))}` : ''}${it.elapsed_ms != null ? `  ${dim(fmtMs(it.elapsed_ms))}` : ''}${error}`;
   }
   if (it.kind === 'approval') {
     const decided = it.decided ? ` → ${it.decided.decision ?? it.decided.effective ?? ''}${it.decided.by ? `(${it.decided.by})` : ''}` : it.mode === 'ask' ? warn(L.waiting) : '';
@@ -216,7 +219,7 @@ function renderItem(it, { warn, bad, good, dim }, cwd, L = TEXT.zh) {
 }
 
 /** 把调用链快照渲染成纯文本树（watch 用）。 */
-export function renderText(view, { conv = null, runs = 3, items = 12, color = false, lang = 'zh' } = {}) {
+export function renderText(view, { conv = null, runs = 3, items = 12, color = false, lang = 'zh', onlyRunning = false } = {}) {
   view = scrubView(view);
   const L = T(lang);
   const c = (code, s) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
@@ -235,7 +238,8 @@ export function renderText(view, { conv = null, runs = 3, items = 12, color = fa
   );
   let shown = 0;
   for (const g of view.groups) {
-    const convs = conv ? g.conversations.filter((x) => x.id.startsWith(conv)) : g.conversations;
+    const convs = g.conversations.filter((cv) => (!conv || cv.id.startsWith(conv)) &&
+      (!onlyRunning || cv.state === 'running' || cv.state === 'queued' || cv.runs.some((r) => r.pending_approvals > 0)));
     if (!convs.length) continue;
     out.push('');
     out.push(`${g.client ?? L.unknownClient}  ${dim(`pid ${g.pid ?? '?'}${g.alive ? '' : L.exited}`)}`);
@@ -267,11 +271,12 @@ export function renderText(view, { conv = null, runs = 3, items = 12, color = fa
         out.push(`${p2}${markC} ${r.run}  ${meta.join(' · ')}${r.prompt_preview ? `  ${dim(`“${clip(r.prompt_preview, 60)}”`)}` : ''}`);
         if (r.error) out.push(`${p2c}   ${bad(clip(r.error, 100))}`);
         const its = r.items.slice(-items);
-        if (r.items.length > its.length) out.push(`${p2c}   ${dim(L.earlier(r.items.length - its.length))}`);
-        for (const it of its) out.push(p2c + '   ' + renderItem(it, { warn, bad, good, dim }, cv.cwd, L));
+        const earlier = r.items.length - its.length;
+        if (earlier) out.push(`${p2c}   ${dim(L.earlier(earlier))}`);
+        its.forEach((it, idx) => out.push(`${p2c}   #${it.step ?? (earlier + idx + 1)} ${renderItem(it, { warn, bad, good, dim }, cv.cwd, L)}`));
       });
     });
   }
-  if (!shown) out.push('', dim(conv ? L.noMatch(conv) : L.empty));
+  if (!shown) out.push('', dim(onlyRunning ? L.noRunning : conv ? L.noMatch(conv) : L.empty));
   return out.join('\n');
 }

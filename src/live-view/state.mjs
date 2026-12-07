@@ -234,7 +234,7 @@ export class LiveState {
         if (!r) break;
         let it = r.items.find((x) => x.kind === 'tool' && x.id === ev.tool_call_id);
         if (!it) {
-          it = { kind: 'tool', id: ev.tool_call_id, at: ev.ts, name: null, tool_kind: null, status: null, title: null, input_preview: null, elapsed_ms: null };
+          it = { kind: 'tool', id: ev.tool_call_id, at: ev.ts, name: null, tool_kind: null, status: null, title: null, input_preview: null, error_preview: null, elapsed_ms: null };
           this.#push(r, it);
         }
         it.name = ev.name ?? it.name;
@@ -242,6 +242,7 @@ export class LiveState {
         it.status = ev.status ?? it.status;
         it.title = ev.title ?? it.title;
         it.input_preview = ev.input_preview ?? it.input_preview;
+        it.error_preview = ev.error_preview ?? it.error_preview;
         if (ev.elapsed_ms !== undefined) it.elapsed_ms = ev.elapsed_ms;
         it.last_at = ev.ts;
         break;

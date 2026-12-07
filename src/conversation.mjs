@@ -248,7 +248,7 @@ export class Conversation {
         if (u.title !== undefined || u.status !== undefined || u.name !== undefined) {
           this.pushOut('tool', `${label}${tag}`, { tool_call_id: id });
         }
-        this.#activity.tool(id, merged);
+        this.#activity.tool(id, merged, u);
         break;
       }
       case 'usage_update':

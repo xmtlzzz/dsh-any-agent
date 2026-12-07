@@ -5,12 +5,19 @@
  * 不需要服务在跑（没有事件时就显示空）。
  */
 
-import { LIVE_DIR, STATE_FILE } from './config.mjs';
+import { spawn } from 'node:child_process';
+import { mkdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { LIVE_DIR, PKG_ROOT, STATE_FILE } from './config.mjs';
+import { retryWinTransientSync, writeFileAtomic, writeJsonAtomic } from './fs-atomic.mjs';
 import { findPosixExecutable, hostPath, windowsSystemExecutable } from './host-executable.mjs';
 import { LiveTail, TEXT, detectLang, diffFrame, layoutFrame, renderText } from './live-view.mjs';
+import { isPidAlive, readProcessStartTime, terminateVerifiedProcess } from './locks.mjs';
+import { withRegistryLockSync } from './registry.mjs';
 import { readConversationMeta } from './titles.mjs';
 
-const BOOLEAN_FLAGS = new Set(['once', 'no-color', 'open', 'help', 'h']);
+const BOOLEAN_FLAGS = new Set(['once', 'no-color', 'running', 'open', 'detach', 'serve-detached', 'help', 'h']);
 
 function parseFlags(args) {
   const flags = {};
@@ -34,16 +41,16 @@ const intFlag = (v, d, min, max) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d;
 };
 
-export function makeTail(dir = LIVE_DIR) {
+export function makeTail(dir = LIVE_DIR, stateFile = STATE_FILE) {
   return new LiveTail(dir, {
-    stateFile: STATE_FILE,
+    stateFile,
     readTitle: (id) => readConversationMeta(id)?.title ?? null,
   });
 }
 
 export const WATCH_USAGE = {
-  zh: '用法: dsh-any-agent watch [会话id前缀] [--once] [--interval 毫秒] [--runs N] [--items N] [--no-color] [--lang zh|en]\n',
-  en: 'usage: dsh-any-agent watch [conversation id prefix] [--once] [--interval ms] [--runs N] [--items N] [--no-color] [--lang zh|en]\n',
+  zh: '用法: dsh-any-agent watch [会话id前缀] [--once] [--running] [--interval 毫秒] [--runs N] [--items N] [--no-color] [--lang zh|en]\n',
+  en: 'usage: dsh-any-agent watch [conversation id prefix] [--once] [--running] [--interval ms] [--runs N] [--items N] [--no-color] [--lang zh|en]\n',
 };
 
 /** watch：终端里实时显示调用链（Ctrl+C 退出）。`--once` 打印一次就退出。 */
@@ -61,6 +68,7 @@ export async function runWatch(args, { out = process.stdout } = {}) {
     items: intFlag(flags.items, 12, 1, 300),
     color: !flags['no-color'] && Boolean(out.isTTY),
     lang,
+    onlyRunning: Boolean(flags.running),
   };
   tail.poll();
   if (flags.once) {
@@ -121,8 +129,12 @@ export async function runWatch(args, { out = process.stdout } = {}) {
 }
 
 export const DASHBOARD_USAGE = {
-  zh: '用法: dsh-any-agent dashboard [--port 端口] [--interval 毫秒] [--open] [--lang zh|en]\n',
-  en: 'usage: dsh-any-agent dashboard [--port port] [--interval ms] [--open] [--lang zh|en]\n',
+  zh: '用法: dsh-any-agent dashboard [--detach] [--port 端口] [--interval 毫秒] [--dir 路径] [--open] [--lang zh|en] [--conv ID] [--run ID] [--step N]\n' +
+    '      dsh-any-agent dashboard --export 会话ID或唯一前缀 [--run ID] [--step N] [--out 路径|-] [--dir 路径] [--lang zh|en]\n' +
+    '      dsh-any-agent dashboard status|stop [--lang zh|en]\n',
+  en: 'usage: dsh-any-agent dashboard [--detach] [--port port] [--interval ms] [--dir path] [--open] [--lang zh|en] [--conv ID] [--run ID] [--step N]\n' +
+    '       dsh-any-agent dashboard --export conversation-id-or-unique-prefix [--run ID] [--step N] [--out path|-] [--dir path] [--lang zh|en]\n' +
+    '       dsh-any-agent dashboard status|stop [--lang zh|en]\n',
 };
 
 const DASHBOARD_BANNER = {
@@ -158,34 +170,230 @@ export function openInBrowser(url, { platform = process.platform, spawnFn = unde
     .catch(() => false);
 }
 
-/** dashboard：起一个只读本地页面（127.0.0.1 + 一次性 token），Ctrl+C 退出。 */
-export async function runDashboard(args, { out = process.stdout } = {}) {
-  const { flags } = parseFlags(args);
+function dashboardUrl(url, lang, flags) {
+  const target = new URLSearchParams();
+  for (const key of ['conv', 'run', 'step']) if (flags[key]) target.set(key, flags[key]);
+  if (flags.run || flags.step) target.set('view', 'task');
+  return `${url}&lang=${lang}${target.size ? '#' + target : ''}`;
+}
+
+async function exportDashboard(flags, lang, tail, out) {
+  const { exportSnapshotHtml, snapshotFilename } = await import('./live-dashboard.mjs');
+  const msg = (zh, en) => lang === 'en' ? en : zh;
+  tail.poll();
+  const view = tail.view();
+  const ids = view.groups.flatMap((group) => group.conversations.map((c) => c.id));
+  const prefix = flags.export;
+  const matches = ids.includes(prefix) ? [prefix] : ids.filter((id) => id.startsWith(prefix));
+  if (matches.length !== 1) throw new Error(matches.length
+    ? msg(`会话前缀不唯一：${prefix}`, `Ambiguous conversation prefix: ${prefix}`)
+    : msg(`未找到会话：${prefix}`, `Conversation not found: ${prefix}`));
+  const [conv] = matches;
+  const snapshot = exportSnapshotHtml(view, { conv, run: flags.run, step: flags.step, lang });
+  if (snapshot === null) throw new Error(msg(`未找到回合：${flags.run}`, `Run not found: ${flags.run}`));
+  if (flags.out === '-') {
+    // Flush the full document before the bin entry point calls process.exit().
+    if (out === process.stdout) await new Promise((done) => process.stdout.write(snapshot, done));
+    else out.write(snapshot);
+  } else {
+    const file = resolve(flags.out ?? snapshotFilename(flags.run ?? conv));
+    writeFileAtomic(file, snapshot, { mode: 0o600 });
+    out.write(msg(`已导出 ${file}\n`, `Exported ${file}\n`));
+  }
+  return 0;
+}
+
+function readDashboardState(file) {
+  let raw;
+  try { raw = readFileSync(file, 'utf8'); }
+  catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  let data;
+  try { data = JSON.parse(raw); } catch { /* Treat malformed records as stale. */ }
+  const valid = Number.isSafeInteger(data?.pid) && data.pid > 0 && Number.isFinite(data.start_time) && data.start_time > 0 &&
+    Number.isInteger(data.port) && data.port > 0 && data.port <= 65535 && /^[\w-]{24}$/.test(data.token) &&
+    typeof data.dir === 'string' && data.dir && Number.isFinite(Date.parse(data.started_at));
+  return { raw, data: valid ? data : null };
+}
+
+async function dashboardIdentity(data) {
+  if (!data || !isPidAlive(data.pid)) return 'stale';
+  const started = await readProcessStartTime(data.pid);
+  if (started === data.start_time) return 'running';
+  return started === null && isPidAlive(data.pid) ? 'unverified' : 'stale';
+}
+
+const localDashboardUrl = (data) => `http://127.0.0.1:${data.port}/?t=${data.token}`;
+const comparablePath = (dir) => process.platform === 'win32' ? dir.toLowerCase() : dir;
+
+async function dashboardHealthy(data) {
+  try {
+    const url = new URL('/api/view', localDashboardUrl(data));
+    url.searchParams.set('t', data.token);
+    const res = await fetch(url, { signal: AbortSignal.timeout(750), redirect: 'error' });
+    await res.body?.cancel();
+    return res.status === 200;
+  } catch { return false; }
+}
+
+// Compare under the same lock used to publish a detached instance. Another
+// command can replace the record while process identity or HTTP is checked.
+function removeDashboardState(file, record, terminate = false) {
+  return withRegistryLockSync(file, () => {
+    if (readDashboardState(file)?.raw !== record.raw) return false;
+    if (terminate) {
+      const result = terminateVerifiedProcess(record.data.pid, record.data.start_time);
+      if (!result.killed && isPidAlive(record.data.pid)) throw new Error(result.reason);
+    }
+    retryWinTransientSync(() => unlinkSync(file), 250);
+    return true;
+  });
+}
+
+async function manageDashboard(action, file, lang, out, err) {
+  const msg = (zh, en) => lang === 'en' ? en : zh;
+  for (;;) {
+    const record = readDashboardState(file);
+    if (!record) break;
+    const identity = await dashboardIdentity(record.data);
+    if (identity === 'unverified') {
+      err.write(msg('无法核实后台看板进程。\n', 'Could not verify the detached dashboard process.\n'));
+      return 0;
+    }
+    if (identity === 'running' && action === 'status') {
+      const { pid, dir, started_at } = record.data;
+      const url = dashboardUrl(localDashboardUrl(record.data), lang, {});
+      out.write(msg(`看板运行中 · PID ${pid}\n  打开: ${url}\n  live 目录: ${dir}\n  启动时间: ${started_at}\n`,
+        `Dashboard running · PID ${pid}\n  open: ${url}\n  live dir: ${dir}\n  started at: ${started_at}\n`));
+      return 0;
+    }
+    if (removeDashboardState(file, record, identity === 'running')) break;
+  }
+  out.write(msg('后台看板已停止。\n', 'Detached dashboard stopped.\n'));
+  return 0;
+}
+
+async function detachDashboard(file, stateFile, dir, port, pollMs) {
+  const matches = (data) => comparablePath(data.dir) === comparablePath(dir);
+  for (;;) {
+    const record = readDashboardState(file);
+    if (!record) break;
+    const identity = await dashboardIdentity(record.data);
+    if (identity === 'unverified') return null;
+    if (identity === 'running' && matches(record.data) && await dashboardHealthy(record.data)) return record.data;
+    if (removeDashboardState(file, record, identity === 'running')) break;
+  }
+  const child = spawn(process.execPath, [join(PKG_ROOT, 'bin', 'dsh-any-agent.mjs'), 'dashboard', '--serve-detached',
+    '--dir', dir, '--port', String(port), '--interval', String(pollMs)], {
+    detached: true, stdio: 'ignore', windowsHide: true,
+    env: stateFile === STATE_FILE ? process.env : { ...process.env, DSH_MCP_STATE: stateFile },
+  });
+  let spawnError;
+  let readyPid;
+  child.on('error', (error) => { spawnError = error; });
+  child.unref();
+  try {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (spawnError) throw spawnError;
+      const data = readDashboardState(file)?.data;
+      if (data && matches(data) && await dashboardIdentity(data) === 'running' && await dashboardHealthy(data)) {
+        readyPid = data.pid;
+        return data;
+      }
+      await delay(100);
+    }
+    return null;
+  } finally {
+    if (child.pid && readyPid !== child.pid) child.kill();
+  }
+}
+
+async function serveDashboard(tail, port, pollMs, { file = null, onReady = undefined } = {}) {
+  const { startDashboard } = await import('./live-dashboard.mjs');
+  const dash = await startDashboard({ tail, port, pollMs });
+  let stopping = false;
+  let stop;
+  const stopped = new Promise((done) => { stop = () => { stopping = true; done(undefined); }; });
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  let record;
+  try {
+    if (file) {
+      const start_time = await readProcessStartTime(process.pid);
+      if (stopping) return 0;
+      if (start_time === null) return 1;
+      const data = { pid: process.pid, start_time, port: dash.port, token: dash.token, dir: tail.dir, started_at: new Date(start_time).toISOString() };
+      mkdirSync(dirname(file), { recursive: true });
+      const claimed = withRegistryLockSync(file, () => {
+        if (readDashboardState(file)) return false;
+        writeJsonAtomic(file, data, { mode: 0o600, exclusive: true });
+        return true;
+      });
+      if (!claimed) return 0;
+      record = { raw: JSON.stringify(data, null, 2), data };
+    } else {
+      await onReady(dash.url);
+    }
+    await stopped;
+    return 0;
+  } finally {
+    await dash.close();
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+    if (record) removeDashboardState(file, record);
+  }
+}
+
+/** Dashboard entry point. Foreground mode never inspects the detached state. */
+export async function runDashboard(args, { out = process.stdout, err = process.stderr, stateFile = STATE_FILE } = {}) {
+  const { flags, positional } = parseFlags(args);
   const lang = detectLang(typeof flags.lang === 'string' ? flags.lang : null);
   if (flags.help || flags.h || args.includes('-h')) {
     out.write(DASHBOARD_USAGE[lang]);
     return 0;
   }
-  const { startDashboard } = await import('./live-dashboard.mjs');
-  const tail = makeTail(typeof flags.dir === 'string' ? flags.dir : LIVE_DIR);
-  const dash = await startDashboard({
-    tail,
-    port: intFlag(flags.port, 0, 0, 65535),
-    pollMs: intFlag(flags.interval, 500, 100, 10_000),
-  });
-  // 页面自己也会按浏览器语言选；这里把命令行的语言带过去，两边一致（页面上还能再切换）。
-  const url = `${dash.url}&lang=${lang}`;
-  out.write(DASHBOARD_BANNER[lang](url, tail.dir));
-  if (flags.open) await openInBrowser(url);
-  await new Promise((resolve) => {
-    const stop = () => {
-      process.off('SIGINT', stop);
-      process.off('SIGTERM', stop);
-      resolve();
-    };
-    process.once('SIGINT', stop);
-    process.once('SIGTERM', stop);
-  });
-  await dash.close();
-  return 0;
+  const msg = (zh, en) => lang === 'en' ? en : zh;
+  const [action] = positional;
+  if (positional.length > 1 || (action && !['status', 'stop'].includes(action)) ||
+      [action, flags.export, flags.detach, flags['serve-detached']].filter(Boolean).length > 1) {
+    err.write(DASHBOARD_USAGE[lang]);
+    return 1;
+  }
+  try {
+    for (const key of ['conv', 'run', 'step', 'export', 'out', 'dir']) {
+      if (Object.hasOwn(flags, key) && (typeof flags[key] !== 'string' || !flags[key].trim())) {
+        throw new Error(msg(`--${key} 需要参数`, `--${key} requires a value`));
+      }
+    }
+    if (flags.step && (!/^\d+$/.test(flags.step) || !Number.isSafeInteger(Number(flags.step)) || Number(flags.step) < 1)) {
+      throw new Error(msg('--step 需要正整数', '--step requires a positive integer'));
+    }
+    const file = join(dirname(stateFile), 'dashboard.json');
+    if (action) return await manageDashboard(action, file, lang, out, err);
+    const dir = resolve(flags.dir ?? LIVE_DIR);
+    const tail = makeTail(dir, stateFile);
+    if (flags.export) return await exportDashboard(flags, lang, tail, out);
+    const port = intFlag(flags.port, 0, 0, 65535);
+    const pollMs = intFlag(flags.interval, 500, 100, 10_000);
+    if (flags.detach) {
+      const data = await detachDashboard(file, stateFile, dir, port, pollMs);
+      if (!data) throw new Error(msg('无法启动或核实后台看板。', 'Could not start or verify the detached dashboard.'));
+      const url = dashboardUrl(localDashboardUrl(data), lang, flags);
+      out.write(msg(`后台看板 · PID ${data.pid}\n  打开: ${url}\n`, `Detached dashboard · PID ${data.pid}\n  open: ${url}\n`));
+      if (flags.open) await openInBrowser(url);
+      return 0;
+    }
+    if (flags['serve-detached']) return await serveDashboard(tail, port, pollMs, { file });
+    return await serveDashboard(tail, port, pollMs, { onReady: async (baseUrl) => {
+      const url = dashboardUrl(baseUrl, lang, flags);
+      out.write(DASHBOARD_BANNER[lang](url, tail.dir));
+      if (flags.open) await openInBrowser(url);
+    } });
+  } catch (error) {
+    err.write(msg(`看板：${error.message}\n`, `Dashboard: ${error.message}\n`));
+    return 1;
+  }
 }

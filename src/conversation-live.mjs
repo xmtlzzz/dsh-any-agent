@@ -4,9 +4,25 @@ import { escalationOf } from './approval-policy.mjs';
 import { emitLive, livePreview, liveSettings, summarizeToolInput } from './live.mjs';
 import { readConversationMeta } from './titles.mjs';
 
+function extractToolError(rawUpdate) {
+  const firstLine = (value) => typeof value === 'string' ? value.trimStart().split(/\r\n?|\n/, 1)[0] : '';
+  if (Array.isArray(rawUpdate?.content)) {
+    for (const block of rawUpdate.content) {
+      const content = block?.type === 'content' ? block.content : block;
+      const line = firstLine(content?.type === 'text' ? content.text : content);
+      if (line) return livePreview(line, 200);
+    }
+  }
+  for (const value of [rawUpdate?.rawOutput, rawUpdate?.error]) {
+    const line = [value, value?.message, value?.error, value?.stderr, value?.output].map(firstLine).find(Boolean);
+    if (line) return livePreview(line, 200);
+  }
+  return null;
+}
+
 export class ConversationLive {
   /**
-   * live 事件流用的工具跟踪：tool_call_id → {at, status, hasInput}。
+   * live 事件流用的工具跟踪：tool_call_id → {at, status, hasInput, hasError}。
    * 单独放在这里而不是回合收集器里：收集器的 tools 会原样进 tools_used，不能混入新字段。
    */
   #liveTools = new Map();
@@ -98,15 +114,17 @@ export class ConversationLive {
 
   /**
    * 工具状态 → live 事件。DSH 的工具更新是快照、会重复推同一状态，所以只在
-   * "第一次出现 / 状态变化 / 第一次拿到输入"时写，避免刷屏。
+   * "第一次出现 / 状态变化 / 第一次拿到输入或错误"时写，避免刷屏。
    */
-  tool(id, merged) {
+  tool(id, merged, rawUpdate) {
     const seen = this.#liveTools.get(id);
     const hasInput = merged.input !== undefined && merged.input !== null;
     const status = merged.status ?? null;
-    if (seen && seen.status === status && (seen.hasInput || !hasInput)) return;
+    const errorPreview = status === 'failed' && liveSettings().level === 'detail' ? extractToolError(rawUpdate) : null;
+    const hasError = Boolean(seen?.hasError || errorPreview);
+    if (seen && seen.status === status && (seen.hasInput || !hasInput) && seen.hasError === hasError) return;
     const at = seen?.at ?? Date.now();
-    this.#liveTools.set(id, { at, status, hasInput });
+    this.#liveTools.set(id, { at, status, hasInput, hasError });
     const terminal = status === 'completed' || status === 'failed';
     // 带空格等可能含命令原文的 title 只进 detail；像标识符的才当名字写进 meta 级字段（见 toolNameFromTitle）。
     this.emit(
@@ -118,7 +136,11 @@ export class ConversationLive {
         status,
         elapsed_ms: terminal ? Date.now() - at : undefined,
       },
-      { title: livePreview(merged.title, 200), input_preview: summarizeToolInput(merged.input) },
+      {
+        title: livePreview(merged.title, 200),
+        input_preview: summarizeToolInput(merged.input),
+        error_preview: errorPreview ?? undefined,
+      },
     );
     this.usageTick();
   }

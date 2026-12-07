@@ -190,6 +190,8 @@ button.stat[aria-pressed="true"], .dist-row[aria-pressed="true"], .file-btn[aria
   .inspector { position: static; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 }
 .hd h1 { font-size: 19px; font-weight: 650; margin: 0 0 10px; letter-spacing: -.1px; word-break: break-word; }
+.hd-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.hd-title h1 { margin: 0; }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 24px; padding: 12px 16px; margin: 0 0 24px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
 .fact { min-width: 0; }
 .fact.wide { grid-column: span 2; }
@@ -239,6 +241,10 @@ button.stat[aria-pressed="true"], .dist-row[aria-pressed="true"], .file-btn[aria
 .run-actions { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .prompt { margin: 0 12px 10px 34px; padding: 6px 10px; border-left: 2px solid var(--line-2); color: var(--text-2); font-size: 13px; word-break: break-word; }
 .errline { margin: 0 12px 10px 34px; padding: 6px 10px; border-radius: 6px; background: var(--bad-soft); color: var(--bad); font: 12px/1.45 var(--mono); word-break: break-word; }
+.stuck-bar { margin: 0 12px 10px 34px; padding: 5px 9px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); font-size: 12px; }
+.stuck-bar, .tool-preview > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stuck-bar.stopped { background: var(--bad-soft); color: var(--bad); }
+.stuck-badge { margin-left: 4px; }
 .collapsed .body { display: none; }
 
 /* ── 调用链：工具 / 审批（带时间条） ─────── */
@@ -301,6 +307,8 @@ button.span { width: 100%; text-align: left; }
 .span .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .span .kd { font-weight: 400; color: var(--text-3); font-size: 11px; margin-left: 4px; }
 .span .in { font-family: var(--mono); font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool-preview { display: flex; gap: 8px; }
+.tool-preview .err-inline { color: var(--bad); flex: 1 0 50%; }
 .track { position: relative; height: 8px; border-radius: 4px; background: var(--sunken); overflow: hidden; }
 .track b { position: absolute; top: 0; bottom: 0; min-width: 3px; border-radius: 4px; background: var(--bar); }
 .span.ok .track b { background: var(--bar-ok); }
@@ -346,7 +354,7 @@ button.span { width: 100%; text-align: left; }
   .span .tm { grid-row: 1; grid-column: 4; }
   .span .in { grid-column: 3 / 5; }
   .span .track { grid-column: 3 / 5; height: 4px; }
-  .prompt, .errline { margin-left: 12px; }
+  .prompt, .errline, .stuck-bar { margin-left: 12px; }
   .card-h .right { margin-left: 0; width: 100%; }
   .fact dd { max-width: 240px; }
 }
@@ -415,6 +423,7 @@ button.span { width: 100%; text-align: left; }
   let pendingTarget = null;
   let missingStep = null;
   let handledHash = null;
+  let attention = new Map();
   let connection = snapshotNode ? 'snapshot' : 'connecting';
   const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 
@@ -426,6 +435,7 @@ button.span { width: 100%; text-align: left; }
       snapshot: '静态快照', exportedAt: (at) => '导出于 ' + at, snapshotFoot: '只读快照 · 内容为导出时保存的事件', snapshotTokens: '数字来自快照记录。',
       timeline: '单任务', allRuns: '← 全部回合', copyLink: '链接', copyStepLink: '复制步骤链接',
       exportHtml: '导出', exporting: '正在导出…', exported: '已下载 HTML 快照', exportFailed: '导出失败',
+      exportConv: '导出会话', sAttention: '需关注', slowTool: '工具长时间运行', writerExited: '事件写入进程已退出',
       stepRange: (first, last, count) => '#' + first + '–#' + last + ' · ' + count + ' 步',
       stripBins: (n) => n + ' 段概览',
       bucketLabel: (first, last, count, issues, jump) =>
@@ -443,7 +453,7 @@ button.span { width: 100%; text-align: left; }
       BY: { caller: '调用方', timeout: '超时', turn_end: '回合结束', close: '会话关闭' },
       INTERJECT_MODE: { interrupt: '中断', queue: '排队' },
       STOP_REASON: { watchdog: '看门狗超时', max_tokens: '达到 token 上限', cancelled: '已取消', error: '出错', interrupted: '已中断' },
-      FIELD: { input_preview: '输入预览', command_preview: '命令预览', title: '标题', tool_call_id: '工具调用 ID', approval_id: '审批 ID', status: '状态', at: '时间', last_at: '最后更新', elapsed_ms: '耗时 (ms)', escalation: '提权', mode: '审批模式', decision: '决定', effective: '生效结果', by: '决定来源', decided_at: '裁决时间' },
+      FIELD: { input_preview: '输入预览', command_preview: '命令预览', title: '标题', error_preview: '错误预览', tool_call_id: '工具调用 ID', approval_id: '审批 ID', status: '状态', at: '时间', last_at: '最后更新', elapsed_ms: '耗时 (ms)', escalation: '提权', mode: '审批模式', decision: '决定', effective: '生效结果', by: '决定来源', decided_at: '裁决时间' },
       justNow: '刚刚', minAgo: (n) => n + ' 分钟前', hrAgo: (n) => n + ' 小时前', dayAgo: (n) => n + ' 天前',
       STATE: { running: '运行中', queued: '排队中', idle: '空闲', closed: '已释放' },
       RUN: { running: '运行中', queued: '排队', done: '完成', error: '出错', cancelled: '已取消', interrupted: '中断' },
@@ -490,6 +500,7 @@ button.span { width: 100%; text-align: left; }
       snapshot: 'snapshot', exportedAt: (at) => 'Exported ' + at, snapshotFoot: 'Read-only snapshot · events captured at export', snapshotTokens: 'Usage recorded in this snapshot.',
       timeline: 'Timeline', allRuns: '← All runs', copyLink: 'Copy link', copyStepLink: 'Copy step link',
       exportHtml: 'Export', exporting: 'Exporting…', exported: 'HTML snapshot downloaded', exportFailed: 'Export failed',
+      exportConv: 'Export conversation', sAttention: 'Attention', slowTool: 'Slow tool', writerExited: 'Writer exited',
       stepRange: (first, last, count) => '#' + first + '–#' + last + ' · ' + count + (count === 1 ? ' step' : ' steps'),
       stripBins: (n) => n + ' bins',
       bucketLabel: (first, last, count, issues, jump) =>
@@ -507,7 +518,7 @@ button.span { width: 100%; text-align: left; }
       BY: { caller: 'caller', timeout: 'timeout', turn_end: 'turn end', close: 'session close' },
       INTERJECT_MODE: { interrupt: 'interrupt', queue: 'queue' },
       STOP_REASON: { watchdog: 'watchdog timeout', max_tokens: 'token limit', cancelled: 'cancelled', error: 'error', interrupted: 'interrupted' },
-      FIELD: { input_preview: 'Input preview', command_preview: 'Command preview', title: 'Title', tool_call_id: 'Tool call ID', approval_id: 'Approval ID', status: 'Status', at: 'Time', last_at: 'Last update', elapsed_ms: 'Elapsed (ms)', escalation: 'Escalation', mode: 'Approval mode', decision: 'Decision', effective: 'Effective result', by: 'Decided by', decided_at: 'Decision time' },
+      FIELD: { input_preview: 'Input preview', command_preview: 'Command preview', title: 'Title', error_preview: 'Error preview', tool_call_id: 'Tool call ID', approval_id: 'Approval ID', status: 'Status', at: 'Time', last_at: 'Last update', elapsed_ms: 'Elapsed (ms)', escalation: 'Escalation', mode: 'Approval mode', decision: 'Decision', effective: 'Effective result', by: 'Decided by', decided_at: 'Decision time' },
       justNow: 'just now', minAgo: (n) => n + ' min ago', hrAgo: (n) => n + ' h ago', dayAgo: (n) => n + ' d ago',
       STATE: { running: 'running', queued: 'queued', idle: 'idle', closed: 'released' },
       RUN: { running: 'running', queued: 'queued', done: 'done', error: 'error', cancelled: 'cancelled', interrupted: 'interrupted' },
@@ -638,7 +649,7 @@ button.span { width: 100%; text-align: left; }
       e.stopPropagation();
       const url = navigate(target, false);
       const copied = await copyText(url);
-      announce((copied ? L.copied : L.copyFailed) + ' · ' + label);
+      exportStatus((copied ? L.copied : L.copyFailed) + ' · ' + label, true);
     }, key);
   }
   let exportStatusVersion = 0;
@@ -650,10 +661,13 @@ button.span { width: 100%; text-align: left; }
     announce(message);
     if (done) setTimeout(() => { if (version === exportStatusVersion) status.hidden = true; }, 4000);
   }
-  async function exportRun(c, r) {
+  function exportRun(c, r) {
     const search = new URLSearchParams({ t: token, conv: c.id, run: r.run, lang });
     const prefix = 'step/' + runKey(c.id, r.run) + '/';
     if (stepTarget.startsWith(prefix)) search.set('step', stepTarget.slice(prefix.length));
+    return downloadSnapshot(search);
+  }
+  async function downloadSnapshot(search) {
     exportStatus(L.exporting);
     try {
       const response = await fetch('/export?' + search);
@@ -729,15 +743,59 @@ button.span { width: 100%; text-align: left; }
     for (const g of (view && view.groups) || []) for (const c of g.conversations) out.push(c);
     return out;
   }
+  function stuckInfo(c) {
+    const slowBefore = now() - 60_000;
+    let approval = null;
+    let slow = null;
+    for (const r of c.runs) {
+      if (r.status !== 'running') continue;
+      if (r.pending_approvals > 0 && !approval) approval = { kind: 'approval', run: r, since: null };
+      for (const it of r.items) {
+        if (r.pending_approvals > 0 && it.kind === 'approval' && it.mode === 'ask' && !it.decided &&
+            (!approval.since || t(it.at) < t(approval.since))) {
+          approval = { kind: 'approval', run: r, since: it.at, detail: it.command_preview || it.title || it.tool };
+        }
+        if (it.kind === 'tool' && !['completed', 'failed', 'unfinished'].includes(it.status) &&
+            t(it.at) <= slowBefore && (!slow || t(it.at) < t(slow.since))) {
+          slow = { kind: 'slow', run: r, tool: it.name || it.title || it.id, since: it.at };
+        }
+      }
+    }
+    if (approval || slow) return approval || slow;
+    const latest = c.runs.at(-1);
+    if (!latest) return null;
+    const reason = ['watchdog', 'max_tokens', 'error'].includes(latest.stop_reason) ? latest.stop_reason
+      : latest.status === 'interrupted' ? (latest.ended_at ? 'interrupted' : 'writerExited') : null;
+    return reason ? { kind: 'stopped', run: latest, reason } : null;
+  }
+  function stuckCue(info, compact) {
+    const text = info.kind === 'approval' ? L.sPending : info.kind === 'slow' ? L.slowTool
+      : compact && info.reason === 'writerExited' ? L.interrupted : L.STOP_REASON[info.reason] || L.writerExited;
+    const cls = compact ? 'tag stuck-badge ' + (info.kind === 'stopped' ? 'interrupted' : 'warn') : 'stuck-bar ' + info.kind;
+    const cue = h(compact ? 'span' : 'div', cls, text);
+    const since = t(info.since);
+    if (Number.isFinite(since)) {
+      const elapsed = h('span', null, dur(now() - since));
+      elapsed.dataset.liveStart = since;
+      cue.append(' · ', elapsed);
+    }
+    const detail = info.detail || info.tool;
+    if (!compact && detail) {
+      cue.append(' · ', detail);
+      cue.title = detail;
+    }
+    return cue;
+  }
   const containsQuery = (value) => value && String(value).toLowerCase().includes(q);
   function matchesStat(c) {
+    if (statFilter === 'attention') return attention.has(c.id);
     return statFilter === 'all' || c.runs.some((r) =>
       statFilter === 'pending' ? r.pending_approvals > 0 : statFilter === 'escalations' ? r.escalations > 0 : r.status === statFilter);
   }
   function matchesQuery(c) {
     return !q || [c.title, c.dsh_title, c.id, c.cwd, c.client].some(containsQuery) || c.runs.some((r) =>
       [r.error, r.prompt_preview].some(containsQuery) || r.items.some((it) =>
-        [it.name, it.title, it.input_preview, it.command_preview].some(containsQuery)));
+        [it.name, it.title, it.input_preview, it.command_preview, it.error_preview].some(containsQuery)));
   }
   const match = (c) => matchesStat(c) && matchesQuery(c);
   function selectConversation(id, keepFilters = false) {
@@ -805,7 +863,7 @@ button.span { width: 100%; text-align: left; }
     if (!pendingTarget) return;
     const { conv, run, step, task, scroll } = pendingTarget;
     const all = convs();
-    const c = conv ? all.find((x) => x.id === conv)
+    const c = conv ? all.find((x) => x.id === conv) : run ? all.find((x) => x.runs.some((r) => r.run === run))
       : all.find((x) => x.id === selected) || all.find((x) => x.state === 'running') || all[0];
     if (c) {
       selectConversation(c.id, true);
@@ -863,6 +921,7 @@ button.span { width: 100%; text-align: left; }
     stat(s.queued, L.sQueued, 'warn', 'queued');
     stat(s.pending_approvals, L.sPending, 'warn', 'pending');
     stat(s.escalations, L.sEscalations, 'warn', 'escalations');
+    stat(attention.size, L.sAttention, 'warn', 'attention');
     if (s.tokens) {
       const d = h('div', 'stat');
       d.title = L.tokAllTitle(tin(s.tokens).toLocaleString(), s.tokens.cache_read.toLocaleString(), s.tokens.output.toLocaleString());
@@ -901,7 +960,9 @@ button.span { width: 100%; text-align: left; }
         const active = c.runs.find((r) => r.status === 'running');
         const pend = c.runs.reduce((n, r) => n + r.pending_approvals, 0);
         sub.append(document.createTextNode(active && active.current_tool ? '▸ ' + active.current_tool : STATE[c.state] || c.state));
-        if (pend) sub.append(h('span', 'flag', ' · ' + L.pendN(pend)));
+        const info = attention.get(c.id);
+        if (info) sub.append(stuckCue(info, true));
+        else if (pend) sub.append(h('span', 'flag', ' · ' + L.pendN(pend)));
         sub.append(document.createTextNode(' · '));
         const p = h('span', 'mono', base(c.cwd));
         p.title = c.cwd || '';
@@ -1094,7 +1155,18 @@ button.span { width: 100%; text-align: left; }
       if (it.tool_kind && it.tool_kind !== 'other' && it.tool_kind !== label) nm.append(h('span', 'kd', it.tool_kind));
       row.append(nm);
       const raw = it.input_preview || (it.title !== label ? it.title : '') || '';
-      const inp = h('span', 'in', rel(raw, cwd)); inp.title = raw; row.append(inp);
+      const inp = h('span', 'in tool-preview');
+      if (raw) {
+        const preview = h('span', null, rel(raw, cwd));
+        preview.title = raw;
+        inp.append(preview);
+      }
+      if (st === 'failed' && it.error_preview) {
+        const error = h('span', 'err-inline', '→ ' + it.error_preview);
+        error.title = it.error_preview;
+        inp.append(error);
+      }
+      row.append(inp);
       row.append(track(it, run, t0, total));
       row.append(h('span', 'tm', it.elapsed_ms != null ? dur(it.elapsed_ms) : TOOL[st] || st || ''));
       return row;
@@ -1147,7 +1219,7 @@ button.span { width: 100%; text-align: left; }
     const filter = trajectoryFilter(it, cwd);
     if (filter) head.append(copyButton(filter, L.dshFilter, key + '/filter', { cls: 'small-btn', caption: L.dshCopyFilter }));
     detail.append(head);
-    for (const field of ['input_preview', 'command_preview', 'title', 'text_preview']) {
+    for (const field of ['input_preview', 'command_preview', 'title', 'text_preview', 'error_preview']) {
       if (!it[field]) continue;
       const label = field === 'text_preview' ? L.textPreview : L.FIELD[field];
       const heading = h('div', 'preview-h', label);
@@ -1287,7 +1359,11 @@ button.span { width: 100%; text-align: left; }
     }
     const wrap = h('div', 'wrap');
     const hd = h('div', 'hd');
-    hd.append(h('h1', null, c.title || L.untitledConv));
+    const heading = h('div', 'hd-title');
+    heading.append(h('h1', null, c.title || L.untitledConv));
+    if (!snapshotNode) heading.append(button('small-btn', L.exportConv, () =>
+      downloadSnapshot(new URLSearchParams({ t: token, conv: c.id, lang })), 'export-conv/' + c.id));
+    hd.append(heading);
     const facts = h('dl', 'facts');
     const fact = (k, v, cls, full) => {
       if (!v) return;
@@ -1360,10 +1436,11 @@ button.span { width: 100%; text-align: left; }
       e.append(h('h3', null, L.noRuns));
       turns.append(e);
     }
+    const info = attention.get(c.id);
     for (const r of runs) {
       const allItems = r.items.map((it, index) => ({ it, step: itemStep(it, index) }));
       const items = allItems.filter(({ it }) => !spanBlockers(it, c.cwd).length);
-      const hasIssue = r.error || r.status === 'error';
+      const hasIssue = r.error || r.status === 'error' || info?.run === r;
       if (!items.length && (toolFilter || fileFilter || (issuesOnly && !hasIssue))) continue;
       const key = runKey(c.id, r.run);
       const turn = h('div', 'turn ' + r.status + (collapsed.has(key) ? ' collapsed' : ''));
@@ -1431,6 +1508,7 @@ button.span { width: 100%; text-align: left; }
       head.addEventListener('click', toggle);
       card.append(head);
       const body = h('div', 'body');
+      if (info?.run === r) body.append(stuckCue(info, false));
       if (r.prompt_preview) body.append(h('div', 'prompt', r.prompt_preview));
       if (r.error) body.append(h('div', 'errline', r.error));
       let strip;
@@ -1760,6 +1838,10 @@ button.span { width: 100%; text-align: left; }
       updatePause();
       return;
     }
+    attention = new Map(convs().flatMap((c) => {
+      const info = stuckInfo(c);
+      return info ? [[c.id, info]] : [];
+    }));
     resolveTarget();
     const rt = $('rail').scrollTop, mt = $('main').scrollTop, wt = window.scrollY;
     const inspectorTop = document.querySelector('.inspector')?.scrollTop || 0;
@@ -1815,6 +1897,7 @@ button.span { width: 100%; text-align: left; }
   }
   function tickTimes() {
     if (snapshotNode || document.hidden || paused) return;
+    if (view && convs().some((c) => stuckInfo(c)?.kind !== attention.get(c.id)?.kind)) render();
     const time = now();
     const selection = window.getSelection();
     const setTime = (node, value) => {

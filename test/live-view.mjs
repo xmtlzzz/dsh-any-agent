@@ -268,6 +268,9 @@ async function exerciseTimeline(html) {
   assert.equal(scope.location.hash, hash(conv, run, 3, true));
   await click(stop.id + '/link');
   assert.equal(page.copied.at(-1), baseUrl + hash(conv, run, 3, true));
+  assert.equal(id('export-status').hidden, false);
+  assert.equal(id('export-status').textContent, 'Copied · Copy step link');
+  assert.equal(id('live-announce').textContent, 'Copied · Copy step link');
   await click('export/' + key);
   assert.equal(id('live-announce').textContent, 'HTML snapshot downloaded');
   const [requested] = page.requests;
@@ -278,6 +281,9 @@ async function exerciseTimeline(html) {
   assert.deepEqual(page.downloads, [{ href: 'blob:test', name: 'dsh-timeline-run.html' }]);
   page.timeouts.get(1000)();
   assert.deepEqual(page.revoked, ['blob:test']);
+  await click('export-conv/' + conv);
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(page.requests.at(-1).split('?')[1])), { t: 'test', conv, lang: 'en' });
+  assert.equal(page.downloads.at(-1).href, 'blob:test');
   await click('all-runs');
   assert.equal(scope.location.hash, hash(conv));
   assert.equal(doc.querySelectorAll('.turn').length, 2);
@@ -288,6 +294,7 @@ async function exerciseTimeline(html) {
   assert.equal(doc.querySelectorAll('.turn').length, 2);
   await click('link/' + key);
   assert.equal(page.copied.at(-1), baseUrl + hash(conv, run, null, true));
+  assert.equal(id('export-status').textContent, 'Copied · Copy link');
   assert.ok(doc.querySelector('.task-view'));
 
   await click('all-runs');
@@ -448,10 +455,11 @@ async function exerciseDashboard(html) {
   const conv = 'abcdef123456';
   const run = 'run-one';
   const preview = '/work/code/a.js · <img src=x>';
+  const errorPreview = 'permission fingerprint <b>literal text</b>';
   const stamp = delta => new Date(page.time + delta).toISOString();
   const event = (type, fields) => state.apply(ev(conv, type, { run, ...fields }));
   event('run.start', { client: 'old-client', cwd: '/work', prompt_preview: 'needle prompt', ts: stamp(-18000) });
-  event('tool', { tool_call_id: 'bad', name: 'read', title: 'read source', input_preview: preview, status: 'failed', elapsed_ms: 0, ts: stamp(-11000) });
+  event('tool', { tool_call_id: 'bad', name: 'read', title: 'read source', input_preview: preview, status: 'failed', error_preview: errorPreview, elapsed_ms: 0, ts: stamp(-11000) });
   event('run.end', { status: 'error', error: 'needle error', stop_reason: 'max_tokens' });
   event('run.start', { run: 'active', client: 'client', ts: stamp(-10000) });
   event('tool', { run: 'active', name: 'exec', tool_call_id: 'cmd', input_preview: 'ls', status: 'in_progress', ts: stamp(-5000) });
@@ -473,7 +481,7 @@ async function exerciseDashboard(html) {
   send();
   assert.equal(title(), original, 'an identical SSE frame preserves DOM identity');
   assert.equal(doc.title, '(1 awaiting · 1 running) DSH Live');
-  const clock = doc.querySelector('[data-live-start]');
+  const clock = id('turn/' + conv + '/active').querySelector('.card-h').querySelector('[data-live-start]');
   const bar = doc.querySelector('[data-track-run]').firstElementChild;
   const width = bar.style.width;
   page.time += 5000;
@@ -515,13 +523,19 @@ async function exerciseDashboard(html) {
 
   await click(span('a.js'));
   const drawer = () => doc.querySelector('.span-detail');
+  assert.equal(span('a.js').querySelector('.err-inline').title, errorPreview);
+  assert.equal(span('a.js').querySelector('.err-inline').textContent, '→ ' + errorPreview);
   assert.equal(drawer().querySelector('pre').textContent, preview);
+  assert.equal(drawer().querySelectorAll('pre').at(-1).textContent, errorPreview);
   assert.equal(drawer().querySelector('img'), undefined);
   assert.ok(drawer().textContent.includes('Elapsed (ms)0'));
   await click(drawer().querySelector('pre'));
   await click(drawer().querySelector('.copy'));
   assert.equal(page.copied.at(-1), preview);
   assert.match(id('live-announce').textContent, /Copied/);
+  await click(drawer().querySelectorAll('.copy').at(-1));
+  assert.equal(page.copied.at(-1), errorPreview);
+  assert.equal(id('live-announce').textContent, 'Copied · Error preview');
   c.title = 'New event'; send();
   assert.equal(drawer().querySelector('pre').textContent, preview, 'expanded details survive a frame');
   await click(span('turn end'));
@@ -538,7 +552,7 @@ async function exerciseDashboard(html) {
   assert.deepEqual(page.copied.slice(-3), [conv, '/work', run]);
   assert.equal(find('toggle/' + conv + '/' + run).attrs['aria-expanded'], 'true');
 
-  for (const term of ['needle prompt', 'needle error', 'read', 'a.js', '/work', 'CLIENT', conv]) {
+  for (const term of ['needle prompt', 'needle error', 'permission fingerprint', 'read', 'a.js', '/work', 'CLIENT', conv]) {
     id('q').value = term;
     await id('q').fire('input');
     assert.equal(doc.querySelectorAll('.cv').length, 1, term);
@@ -597,6 +611,52 @@ async function exerciseDashboard(html) {
   assert.equal(id('banner-text').textContent, '连接已断开');
   replacement.onmessage({ data: JSON.stringify({ totals: {}, groups: [] }) });
   assert.equal(doc.title, 'DSH Live');
+}
+
+async function exerciseAttention(html) {
+  const page = dashboardPage(html);
+  const { doc, find } = page;
+  const state = new LiveState();
+  const add = (conv, type, extra = {}) => state.apply(ev(conv, type, { run: 'r', ...extra }));
+  const stamp = (ms) => new Date(page.time + ms).toISOString();
+  const send = () => page.sources[0].onmessage({ data: JSON.stringify(state.view({ alive: (pid) => pid === process.pid })) });
+  const cue = () => doc.querySelector('.stuck-bar');
+  const click = (key) => find(key).fire('click');
+  add('approval', 'run.start');
+  add('approval', 'tool', { tool_call_id: 'slow-too', status: 'pending', ts: stamp(-65_000) });
+  add('approval', 'approval', { mode: 'ask', approval_id: 'old', command_preview: 'oldest command', ts: stamp(-20_000) });
+  add('approval', 'approval', { mode: 'ask', approval_id: 'new', command_preview: 'newer command', ts: stamp(-10_000) });
+  add('slow', 'run.start');
+  add('slow', 'tool', { tool_call_id: 'cmd', name: 'exec', status: 'in_progress', ts: stamp(-55_000) });
+  add('interrupted', 'run.start', { w: DEAD_W });
+  add('stopped', 'run.end', { status: 'error', stop_reason: 'watchdog' });
+  add('idle', 'conv.open');
+  send();
+  assert.equal(find('stat/attention').textContent, '3Attention');
+  await click('stat/attention');
+  assert.equal(doc.querySelectorAll('.cv').length, 3);
+  await click('conv/approval');
+  assert.equal(cue().textContent, 'awaiting approval · 20s · oldest command');
+  assert.match(find('conv/approval').querySelector('.stuck-badge').textContent, /awaiting approval · 20s/);
+  page.time += 5000;
+  page.timers.get(5000)();
+  assert.equal(find('stat/attention').textContent, '4Attention');
+  assert.equal(doc.querySelectorAll('.cv').length, 4);
+  await click('conv/slow');
+  assert.equal(cue().textContent, 'Slow tool · 1m00s · exec');
+  const elapsed = find('conv/slow').querySelector('.stuck-badge').querySelector('[data-live-start]');
+  page.time += 5000;
+  page.timers.get(5000)();
+  assert.equal(elapsed.textContent, '1m05s');
+  await click('conv/interrupted');
+  assert.equal(cue().textContent, 'Writer exited');
+  assert.equal(find('conv/interrupted').querySelector('.stuck-badge').textContent, 'interrupted');
+  await click('conv/stopped');
+  assert.equal(cue().textContent, 'watchdog timeout');
+  add('slow', 'tool', { tool_call_id: 'cmd', status: 'completed' });
+  send();
+  assert.equal(find('conv/slow'), undefined);
+  assert.equal(find('stat/attention').textContent, '3Attention');
 }
 
 try {
@@ -777,10 +837,21 @@ try {
     s.apply(ev('abcdef123456', 'run.start', { run: 'run-x', via: 'queue', client: 'claude-code', cwd: 'D:/proj', prompt_preview: '跑测试' }));
     s.apply(ev('abcdef123456', 'tool', { run: 'run-x', tool_call_id: 't', name: 'pwsh', status: 'in_progress', input_preview: 'npm test' }));
     s.apply(ev('abcdef123456', 'approval', { run: 'run-x', mode: 'auto-allow', escalation: 'danger-full-access', command_preview: 'git push' }));
+    s.apply(ev('abcdef123456', 'tool', { run: 'run-x', tool_call_id: 'bad', name: 'read', status: 'failed', error_preview: 'missing file' }));
+    s.apply(ev('abcdef123456', 'tool', { run: 'run-x', tool_call_id: 'bad', elapsed_ms: 5 }));
     const txt = renderText(s.view({ alive: () => true }));
     check('树里有客户端、会话、回合、工具、审批', () => ['claude-code', 'abcdef12', 'run-x', '[queue]', 'npm test', '⚠ danger-full-access', 'git push'].every((k) => txt.includes(k)));
     check('无颜色时不含 ANSI', () => !txt.includes('\x1b['));
     check('按会话前缀过滤', () => renderText(s.view({ alive: () => true }), { conv: 'zzz' }).includes('没有匹配'));
+    check('preserves tool error previews and absolute step numbers when clipping items', () => {
+      const run = s.convs.get('abcdef123456').runs[0];
+      assert.equal(run.items[0].error_preview, null);
+      assert.equal(run.items[2].error_preview, 'missing file');
+      delete run.items[2].step;
+      const clipped = renderText(s.view({ alive: () => true }), { items: 1 });
+      assert.match(clipped, /#3 ✗ read.*→ missing file/);
+      assert.doesNotMatch(clipped, /#1|#2/);
+    });
   }
 
   console.log('\n[4b] 原地刷新：列宽、截断、逐行 diff、标题优先级');
@@ -888,6 +959,23 @@ try {
     });
     check('watch --once 退出码 0', () => r.status === 0, r.stderr);
     check('watch --once 输出调用链', () => r.stdout.includes('cursor') && r.stdout.includes('r-watch') && r.stdout.includes('hello-watch'), r.stdout);
+    writeEvents('c-watch-running', [
+      ev('c-watch-running', 'run.start', { run: 'active-watch-run' }),
+      ev('c-watch-running', 'tool', { run: 'active-watch-run', tool_call_id: 'first', name: 'read', status: 'completed' }),
+      ev('c-watch-running', 'tool', { run: 'active-watch-run', tool_call_id: 'second', name: 'exec', status: 'failed', error_preview: 'watch failure' }),
+    ]);
+    writeEvents('c-watch-idle', [ev('c-watch-idle', 'run.end', { run: 'idle-watch-run', status: 'done' })]);
+    writeEvents('c-watch-queued', [ev('c-watch-queued', 'run.queued', { run: 'queued-watch-run' })]);
+    const active = spawnSync(process.execPath, [bin, 'watch', '--once', '--items', '1', '--running', 'c-watch', '--lang', 'en'], {
+      encoding: 'utf8', timeout: 5000,
+    });
+    check('watch --running preserves the prefix, covers queued work and keeps step numbers', () => {
+      assert.equal(active.status, 0, active.stderr);
+      assert.match(active.stdout, /active-watch-run/);
+      assert.match(active.stdout, /queued-watch-run/);
+      assert.match(active.stdout, /#2 ✗ exec.*→ watch failure/);
+      assert.doesNotMatch(active.stdout, /#1|idle-watch-run/);
+    });
     for (const command of ['watch', 'dashboard', 'daemon', 'team']) {
       for (const [lang, flag] of [['zh', '--help'], ['en', '-h']]) {
         const help = spawnSync(process.execPath, [bin, command, flag], {
@@ -898,6 +986,9 @@ try {
       }
     }
     const { runWatch, runDashboard } = await import('../src/live-cli.mjs');
+    let empty = '';
+    await runWatch(['--once', '--running', 'c-watch-idle', '--lang', 'en'], { out: { write(text) { empty += text; } } });
+    check('watch --running localizes the empty filter result', () => empty.includes(TEXT.en.noRunning));
     for (const flags of [['--once', 'c-watch'], ['--once', '--no-color', 'c-watch']]) {
       let filtered = '';
       await runWatch(flags, { out: { write(text) { filtered += text; } } });
@@ -952,6 +1043,101 @@ try {
     check('启动失败不抛错（打印的地址仍可手动打开）', () => failing === false);
   }
 
+  console.log('\n[5c] dashboard CLI links, offline export and detached lifecycle');
+  {
+    const { runDashboard } = await import('../src/live-cli.mjs');
+    const bin = fileURLToPath(new URL('../bin/dsh-any-agent.mjs', import.meta.url));
+    const stateFile = join(root, 'dashboard-cli', 'registry.json');
+    const dashFile = join(root, 'dashboard-cli', 'dashboard.json');
+    const conv = 'c-dashboard-cli';
+    const run = 'run/cli';
+    const cli = (...flags) => spawnSync(process.execPath, [bin, 'dashboard', '--lang', 'en', ...flags], {
+      env: { ...process.env, DSH_MCP_STATE: stateFile }, cwd: root, encoding: 'utf8', timeout: 15_000, windowsHide: true,
+    });
+    const printedUrl = (text) => new URL(text.match(/http:\/\/127\.0\.0\.1:\d+\/\?[^\s]+/)?.[0]);
+    writeEvents(conv, [
+      ev(conv, 'run.start', { run, prompt_preview: 'http://127.0.0.1:1234/?t=private_dashboard_token&lang=en' }),
+      ev(conv, 'tool', { run, tool_call_id: 't', status: 'failed', error_preview: 'CLI fixture </script>' }),
+      ev(conv, 'run.end', { run, status: 'error' }),
+    ]);
+    writeEvents(conv + '-other', [ev(conv + '-other', 'conv.open')]);
+    await check('foreground dashboard prints deep-links and creates no dashboard state', async () => {
+      let output = '';
+      const code = await runDashboard(['--conv', conv, '--run', run, '--step', '1', '--lang', 'en'], {
+        stateFile, out: { write(text) { output += text; setImmediate(() => process.emit('SIGINT')); } },
+      });
+      assert.equal(code, 0);
+      const url = printedUrl(output);
+      assert.equal(url.searchParams.get('lang'), 'en');
+      assert.deepEqual(Object.fromEntries(new URLSearchParams(url.hash.slice(1))), { conv, run, step: '1', view: 'task' });
+      assert.equal(fs.existsSync(dashFile), false);
+    });
+    check('offline dashboard exports exact IDs, unique prefixes and stdout HTML', () => {
+      const exported = cli('--export', conv);
+      assert.equal(exported.status, 0, exported.stderr);
+      const html = fs.readFileSync(join(root, `dsh-timeline-${conv}.html`), 'utf8');
+      assert.equal(JSON.parse(snapshotJson(html)).scope, 'conversation');
+      assert.match(html, /connect-src 'none'/);
+      assert.doesNotMatch(html, /private_dashboard_token/);
+      const stdout = cli('--export', 'c-watch-runn', '--run', 'active-watch-run', '--step', '2', '--out', '-');
+      assert.equal(stdout.status, 0, stdout.stderr);
+      assert.ok(stdout.stdout.endsWith('</html>\n'));
+      assert.deepEqual(JSON.parse(snapshotJson(stdout.stdout)).target, { conv: 'c-watch-running', run: 'active-watch-run', step: 2 });
+      const custom = join(root, 'custom export.html');
+      const file = cli('--export', conv, '--run', run, '--step', '1', '--out', custom);
+      assert.equal(file.status, 0, file.stderr);
+      const snapshot = JSON.parse(snapshotJson(fs.readFileSync(custom, 'utf8')));
+      assert.deepEqual(snapshot.target, { conv, run, step: 1 });
+      assert.equal(snapshot.groups[0].conversations[0].runs[0].items[0].error_preview, 'CLI fixture </script>');
+      assert.equal(fs.existsSync(dashFile), false);
+    });
+    check('offline dashboard reports missing and ambiguous conversations and missing runs', () => {
+      for (const [args, message] of [[['no-such-id'], /Conversation not found/],
+        [['c-dashboard'], /Ambiguous conversation prefix/], [[conv, '--run', 'no-run'], /Run not found/]]) {
+        const result = cli('--export', ...args, '--out', '-');
+        assert.equal(result.status, 1, result.stderr);
+        assert.match(result.stderr, message);
+        assert.equal(result.stdout, '');
+      }
+    });
+    await check('detached dashboard is healthy, reuses one PID, reports status and stops', async () => {
+      try {
+        const start = cli('--detach', '--conv', conv);
+        assert.equal(start.status, 0, start.stderr);
+        const url = printedUrl(start.stdout);
+        assert.equal(url.hash, '#conv=' + conv);
+        const state = JSON.parse(fs.readFileSync(dashFile, 'utf8'));
+        assert.equal(state.dir, liveDir);
+        assert.equal(state.token, url.searchParams.get('t'));
+        assert.ok(state.start_time > 0 && Number.isFinite(Date.parse(state.started_at)));
+        if (process.platform !== 'win32') assert.equal(fs.statSync(dashFile).mode & 0o777, 0o600);
+        const api = '/api/view?' + new URLSearchParams({ t: state.token });
+        assert.equal((await httpGet(state.port, api)).status, 200);
+        const again = cli('--detach', '--run', run, '--step', '1', '--lang', 'zh');
+        assert.equal(again.status, 0, again.stderr);
+        const reused = printedUrl(again.stdout);
+        assert.equal(reused.host, url.host);
+        assert.equal(reused.searchParams.get('t'), state.token);
+        assert.equal(reused.searchParams.get('lang'), 'zh');
+        assert.deepEqual(Object.fromEntries(new URLSearchParams(reused.hash.slice(1))), { run, step: '1', view: 'task' });
+        assert.equal(JSON.parse(fs.readFileSync(dashFile, 'utf8')).pid, state.pid);
+        const status = cli('status');
+        assert.equal(status.status, 0, status.stderr);
+        for (const value of ['running', String(state.pid), liveDir, state.started_at, url.href.split('#')[0]]) assert.ok(status.stdout.includes(value));
+        const stop = cli('stop');
+        assert.equal(stop.status, 0, stop.stderr);
+        assert.match(stop.stdout, /stopped/);
+        assert.equal(fs.existsSync(dashFile), false);
+        await assert.rejects(httpGet(state.port, api));
+        writeFileSync(dashFile, JSON.stringify({ ...state, pid: process.pid, start_time: 1 }));
+        assert.match(cli('status').stdout, /stopped/);
+        assert.equal(fs.existsSync(dashFile), false);
+      } finally {
+        if (fs.existsSync(dashFile)) cli('stop');
+      }
+    });
+  }
+
   console.log('\n[6] dashboard：只读、token、Host 校验');
   {
     const tail = new LiveTail(liveDir);
@@ -979,6 +1165,7 @@ try {
       check('CSP permits exactly the hashes of the shipped inline scripts', () => scripts.length > 0 && csp === 'script-src ' + scripts.map(body =>
         "'sha256-" + createHash('sha256').update(body).digest('base64') + "'").join(' '));
       await check('shipped UI handles streamed updates, selection, drawers, filters, copy, shortcuts, theme and reconnect', () => exerciseDashboard(okPage.body));
+      await check('attention filter tracks approvals, live slow tools, interrupted writers and abnormal stops', () => exerciseAttention(okPage.body));
       await check('timeline links focus runs, reveal numbered steps once, clear blocking filters and export via a blob', () => exerciseTimeline(okPage.body));
       await check('Locate in DSH copies sidebar and trajectory clues and describes the live lock state', () => exerciseDshLocator(okPage.body));
       check('dashboard English and Chinese translation keys match', () => {
@@ -1161,6 +1348,7 @@ try {
         assert.equal(page.doc.querySelectorAll('.turn').length, 3);
         assert.equal(page.id('rail').hidden, true);
         assert.equal(page.sources.length, 0);
+        assert.equal(page.find('export-conv/' + conv), undefined);
         const absent = await httpGet(p, exportUrl({ conv, run, step: 999 }));
         assert.deepEqual(JSON.parse(snapshotJson(absent.body)).target, { conv, run });
       });
