@@ -115,7 +115,7 @@
     <div class="dashboard-copy">
       <span class="tiny-label">SIDE-CHANNEL VIEW · ZERO LOCK CONTENTION</span>
       <h3>独立旁路看板，进度与 Token 一目了然</h3>
-      <p><code>dsh-any-agent watch</code> 与本地只读 <code>dashboard</code> 直接读取事件流，不连 DSH 也不抢写锁，能合并展示来自所有客户端的会话与实时 Token / 缓存命中。网页仅监听 127.0.0.1 并要求一次性 token，命令预览经脱敏且过滤终端控制序列（OSC 52），实时事件流在所有记录级别均省略思考正文。</p>
+      <p><code>dsh-any-agent watch</code> 与本地只读 <code>dashboard</code> 直接读取事件流，不连 DSH 也不抢写锁，能合并展示来自所有客户端的会话、带编号的单任务时间线（支持 <code>#step=N</code> 深链接与无 token 离线 HTML 快照导出）、「在 DSH 中定位」线索以及实时 Token / 缓存命中。网页仅监听 127.0.0.1 并要求一次性 token，命令预览经脱敏且过滤终端控制序列（OSC 52），实时事件流在所有记录级别均省略思考正文。</p>
       <div class="dashboard-meta"><code>dsh-any-agent watch</code><code>dsh-any-agent dashboard --open</code><code>DSH_MCP_LIVE=detail|meta|off</code></div>
     </div>
     <figure class="dashboard-figure">

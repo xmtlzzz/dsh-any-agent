@@ -115,7 +115,7 @@
     <div class="dashboard-copy">
       <span class="tiny-label">SIDE-CHANNEL VIEW · ZERO LOCK CONTENTION</span>
       <h3>Out-of-band dashboard for live progress and token cost</h3>
-      <p><code>dsh-any-agent watch</code> and the read-only local <code>dashboard</code> tail the event stream across every MCP client without calling DSH or touching the write lock. The dashboard binds 127.0.0.1 with a one-time token, redacts previews, strips terminal control sequences (OSC 52), and omits reasoning from the live event stream at every recording level.</p>
+      <p><code>dsh-any-agent watch</code> and the read-only local <code>dashboard</code> tail the event stream across every MCP client without calling DSH or touching the write lock, pairing numbered per-task timelines (<code>#step=N</code> links and token-free offline HTML snapshot export), Locate in DSH clues, and live token/cache usage. The dashboard binds 127.0.0.1 with a one-time token, redacts previews, strips terminal control sequences (OSC 52), and omits reasoning from the live event stream at every recording level.</p>
       <div class="dashboard-meta"><code>dsh-any-agent watch</code><code>dsh-any-agent dashboard --open</code><code>DSH_MCP_LIVE=detail|meta|off</code></div>
     </div>
     <figure class="dashboard-figure">

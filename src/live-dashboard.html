@@ -90,6 +90,7 @@ button.stat[aria-pressed="true"], .dist-row[aria-pressed="true"], .file-btn[aria
 
 /* ── 布局 ───────────────────────────────── */
 .layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); flex: 1; min-height: 0; }
+.layout.snapshot-single { grid-template-columns: minmax(0, 1fr); }
 .rail { border-right: 1px solid var(--line); overflow: auto; background: var(--surface); }
 .main { overflow: auto; }
 
@@ -122,6 +123,13 @@ button.stat[aria-pressed="true"], .dist-row[aria-pressed="true"], .file-btn[aria
 .inspector { position: sticky; top: 22px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
 .panel { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; }
 .panel h3 { margin: 0 0 10px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--text-3); }
+.dsh-facts { display: grid; gap: 6px; margin: 0; }
+.dsh-facts dt { color: var(--text-3); font-size: 11px; }
+.dsh-facts dd { display: flex; align-items: baseline; gap: 6px; margin: 0; overflow-wrap: anywhere; }
+.dsh-facts dd .small-btn { flex: none; margin-left: auto; }
+.dsh-title-note { margin: 2px 0 0; color: var(--accent); font-size: 11px; }
+.dsh-hint { margin: 2px 0 0; }
+.dsh-lock { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; }
 .kpi b { display: block; font-size: 17px; font-weight: 650; line-height: 1.15; }
 .kpi span { font-size: 11px; color: var(--text-3); }
@@ -228,6 +236,7 @@ button.stat[aria-pressed="true"], .dist-row[aria-pressed="true"], .file-btn[aria
 .card-h .rid { font-family: var(--mono); font-size: 11.5px; color: var(--text-3); }
 .card-h .right { margin-left: auto; display: flex; gap: 14px; align-items: center; font-size: 12px; color: var(--text-3); white-space: nowrap; }
 .card-h .right b { color: var(--text-2); font-weight: 600; }
+.run-actions { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .prompt { margin: 0 12px 10px 34px; padding: 6px 10px; border-left: 2px solid var(--line-2); color: var(--text-2); font-size: 13px; word-break: break-word; }
 .errline { margin: 0 12px 10px 34px; padding: 6px 10px; border-radius: 6px; background: var(--bad-soft); color: var(--bad); font: 12px/1.45 var(--mono); word-break: break-word; }
 .collapsed .body { display: none; }
@@ -235,6 +244,31 @@ button.stat[aria-pressed="true"], .dist-row[aria-pressed="true"], .file-btn[aria
 /* ── 调用链：工具 / 审批（带时间条） ─────── */
 .spans-box { position: relative; border-top: 1px solid var(--line); }
 .spans { position: relative; max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
+.task-view .spans { max-height: none; overflow: visible; }
+.tl-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 2px 12px 4px; font-size: 11px; color: var(--text-3); }
+.tl-meta, .tl-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.tl-strip { display: flex; align-items: center; position: relative; gap: 2px; overflow: hidden; padding: 5px 12px 10px; }
+.tl-strip.dense { gap: 1px; }
+.tl-segment { position: relative; flex: 1 1 0; min-width: 0; height: 8px; padding: 0; border-radius: 2px; background: var(--line-2); transition: transform .12s ease, filter .12s ease; }
+.tl-segment::after { content: ""; position: absolute; inset: -5px 0; }
+.tl-segment.ok { background: var(--bar-ok); }
+.tl-segment.ok:hover, .tl-segment.ok.step-target { background: var(--ok); }
+.tl-segment.fail { background: var(--bad); }
+.tl-segment.stop { background: repeating-linear-gradient(135deg, var(--bad) 0 3px, var(--bad-soft) 3px 5px); }
+.tl-segment.live { background: var(--run); }
+.tl-segment.warn { background: var(--warn); }
+.tl-segment.note { background: var(--text-3); opacity: .75; }
+.tl-segment:hover, .tl-segment:focus-visible { filter: brightness(1.12); transform: scaleY(1.35); z-index: 1; }
+.tl-segment.step-target { outline: 2px solid var(--text); outline-offset: 1px; transform: scaleY(1.35); z-index: 2; }
+.tl-head .target-label { color: var(--accent); font-weight: 550; }
+.tl-mark { padding: 0 5px; height: 18px; border-radius: 4px; font: 600 10.5px/18px var(--mono); border: 1px solid transparent; }
+.tl-mark.fail, .tl-mark.stop { background: var(--bad-soft); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 25%, transparent); }
+.tl-mark.warn { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 25%, transparent); }
+.tl-mark:hover { filter: brightness(1.08); }
+.tl-jump { width: 58px; height: 20px; padding: 0 6px; font: 11px var(--mono); border: 1px solid var(--line); border-radius: 4px; background: var(--sunken); color: var(--text); outline: none; }
+.tl-jump:focus { border-color: var(--accent); background: var(--surface); }
+.timeline-notice { margin: 0 0 10px; color: var(--warn); font-size: 12px; }
+.export-status { position: fixed; z-index: 4; bottom: 16px; right: 16px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r); }
 * { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 3px; }
@@ -244,12 +278,16 @@ button.stat[aria-pressed="true"], .dist-row[aria-pressed="true"], .file-btn[aria
 .spans-box.more-up::before, .spans-box.more-down::after { opacity: 1; }
 .spans-count { position: absolute; right: 12px; bottom: 6px; z-index: 2; font-size: 11px; color: var(--text-3); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; opacity: 0; transition: opacity .15s ease; pointer-events: none; }
 .spans-box.more-down .spans-count:not(:empty) { opacity: 1; }
-.span { display: grid; grid-template-columns: 22px 92px minmax(0, 1fr) minmax(120px, 26%) 62px; align-items: center; gap: 10px; padding: 0 12px; height: 32px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.span { display: grid; grid-template-columns: minmax(32px, max-content) 14px 92px minmax(0, 1fr) minmax(120px, 26%) 62px; align-items: center; gap: 8px; padding: 0 12px; height: 32px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .span:last-child { border-bottom: 0; }
 .span:hover { background: var(--sunken); }
 button.span { width: 100%; text-align: left; }
 .span .in, .rid { -webkit-user-select: text; user-select: text; }
 .span-detail { padding: 8px 12px; background: var(--sunken); border-bottom: 1px solid var(--line); }
+.step-no { font: 11px var(--mono); color: var(--text-2); }
+.span.step-target { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
+.span.step-target .step-no { color: var(--accent); font-weight: 650; }
+.detail-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
 .preview-h { display: flex; align-items: center; justify-content: space-between; color: var(--text-2); font-size: 11px; }
 .span-detail pre { margin: 4px 0 8px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
 .metadata { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-size: 11.5px; }
@@ -301,12 +339,13 @@ button.span { width: 100%; text-align: left; }
   .layout { grid-template-columns: 1fr; height: auto; }
   .rail { border-right: 0; border-bottom: 1px solid var(--line); max-height: 300px; }
   .wrap { padding: 18px 16px 40px; }
-  .span { grid-template-columns: 18px minmax(0, 1fr) 56px; height: auto; padding: 7px 12px; row-gap: 3px; }
-  .span .st { grid-row: 1; grid-column: 1; }
-  .span .nm { grid-row: 1; grid-column: 2; }
-  .span .tm { grid-row: 1; grid-column: 3; }
-  .span .in { grid-row: 2; grid-column: 2 / 4; }
-  .span .track { grid-row: 3; grid-column: 2 / 4; height: 4px; }
+  .span { grid-template-columns: minmax(32px, max-content) 12px minmax(0, 1fr) 56px; height: auto; padding: 7px 12px; row-gap: 3px; }
+  .span .step-no { grid-row: 1; grid-column: 1; }
+  .span .st { grid-row: 1; grid-column: 2; }
+  .span .nm { grid-row: 1; grid-column: 3; }
+  .span .tm { grid-row: 1; grid-column: 4; }
+  .span .in { grid-column: 3 / 5; }
+  .span .track { grid-column: 3 / 5; height: 4px; }
   .prompt, .errline { margin-left: 12px; }
   .card-h .right { margin-left: 0; width: 100%; }
   .fact dd { max-width: 240px; }
@@ -334,15 +373,22 @@ button.span { width: 100%; text-align: left; }
 </header>
 <div id="banner" class="banner" hidden><span id="banner-text"></span><button type="button" id="reconnect-btn"></button></div>
 <div class="sr-only" id="live-announce" aria-live="polite"></div>
-<div class="layout">
+<div class="export-status" id="export-status" hidden></div>
+<div class="layout" id="layout">
   <nav class="rail" id="rail"></nav>
   <main class="main" id="main"></main>
 </div>
 <script>
 (() => {
   'use strict';
-  const token = new URLSearchParams(location.search).get('t') || '';
   const $ = (id) => document.getElementById(id);
+  const snapshotNode = $('dsh-snapshot');
+  let snapshot = null;
+  if (snapshotNode) {
+    try { snapshot = JSON.parse(snapshotNode.textContent); } catch {}
+  }
+  const params = new URLSearchParams(location.search);
+  const token = snapshotNode ? '' : params.get('t') || '';
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -351,6 +397,8 @@ button.span { width: 100%; text-align: left; }
   let selected = store.get('dsh-live-sel');
   const collapsed = new Set();
   const expandedSpans = new Set();
+  const jumpDrafts = new Map();
+  const MAX_STRIP_SEGMENTS = 40;
   let q = '';
   let statFilter = 'all';
   let issuesOnly = false;
@@ -361,7 +409,13 @@ button.span { width: 100%; text-align: left; }
   let lastRawData = null;
   let pendingView = null;
   let jumpToRun = '';
-  let connection = 'connecting';
+  let jumpToStep = '';
+  let focusedRun = '';
+  let stepTarget = '';
+  let pendingTarget = null;
+  let missingStep = null;
+  let handledHash = null;
+  let connection = snapshotNode ? 'snapshot' : 'connecting';
   const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 
   // ── 界面语言：?lang= > 上次的手动选择 > 浏览器语言 ──
@@ -369,6 +423,18 @@ button.span { width: 100%; text-align: left; }
     zh: {
       htmlLang: 'zh-CN', switchTo: 'EN', switchLabel: 'Switch to English',
       connecting: '连接中', live: '实时', reconnecting: '正在重新连接', disconnected: '连接已断开', reconnect: '重新连接',
+      snapshot: '静态快照', exportedAt: (at) => '导出于 ' + at, snapshotFoot: '只读快照 · 内容为导出时保存的事件', snapshotTokens: '数字来自快照记录。',
+      timeline: '单任务', allRuns: '← 全部回合', copyLink: '链接', copyStepLink: '复制步骤链接',
+      exportHtml: '导出', exporting: '正在导出…', exported: '已下载 HTML 快照', exportFailed: '导出失败',
+      stepRange: (first, last, count) => '#' + first + '–#' + last + ' · ' + count + ' 步',
+      stripBins: (n) => n + ' 段概览',
+      bucketLabel: (first, last, count, issues, jump) =>
+        '#' + first + '–#' + last + ' · ' + count + ' 步' + (issues ? ' · ' + issues : '') + ' · 跳至 #' + jump,
+      bucketFailed: (n) => n + ' 失败', bucketApprovals: (n) => n + ' 审批',
+      jumpStep: '#跳至', jumpStepLabel: '输入步骤编号按回车跳转',
+      targetedStep: (step) => '已定位 #' + step, missingStep: (step) => '此快照中没有步骤 #' + step,
+      stepList: '任务步骤', timelineStrip: '步骤时间线', tool: '工具', mode: '模式', interrupt: '中断', recorded: '已记录',
+      step: '步骤', textPreview: '文本预览', pendingRun: '排队回合', runTokens: '当前回合的用量。',
       search: '搜索会话、命令或错误', searchLabel: '搜索会话', railLabel: '会话', clearSearch: '清除搜索',
       pause: '暂停', resume: '继续', paused: '更新已暂停', resumed: '更新已恢复', pending: '有待显示的更新',
       light: '切换到浅色主题', dark: '切换到深色主题', copy: '复制', copied: '已复制', copyFailed: '复制失败',
@@ -399,7 +465,6 @@ button.span { width: 100%; text-align: left; }
       chain: '调用链', runsCount: (n) => n + ' 个回合 · 最新在上', noRuns: '这个会话还没有派过活',
       turnN: (n) => '第 ' + n + ' 轮 · ', escN: (n) => '⚠ ' + n + ' 次提权', toolsSuffix: () => ' 个工具',
       tokRunTitle: (i, cr, o) => '本回合 token：输入 ' + i + '（缓存读 ' + cr + '）· 输出 ' + o,
-      toolList: '工具调用列表',
       foot: '只读视图 · 数据来自本机 live 事件流 · 思考内容从不写入 · 点击回合标题折叠',
       tokTitle: 'Token 消耗', tokNoData: '暂无数据：派一次活之后，这里会实时显示本会话的 token 用量。',
       tIn: '输入', tOut: '输出', tHit: '缓存命中', tUncached: '未缓存输入', tCacheRead: '缓存读', tCacheWrite: '缓存写',
@@ -407,6 +472,14 @@ button.span { width: 100%; text-align: left; }
       lastN: (n, max) => '最近 ' + n + ' 轮 · 最高 ' + max, barTail: (i, o) => '：输入 ' + i + ' · 输出 ' + o,
       tokFoot: '数字来自 DSH 自己的会话记录（累计，含 live 之前的回合）。',
       overview: '概览', kRuns: '回合', kToolCalls: '工具调用', kFailed: '失败', kToolTime: '工具耗时', kApprovals: '审批', kEscalations: '提权',
+      locateDsh: '在 DSH 中定位', dshWorkspace: '工作区', dshTitle: 'DSH 标题',
+      dshFallbackTitle: '看板标题（DSH 标题不可用）', dshNoTitle: '暂无标题', dshTitleNote: 'DSH 侧栏使用此标题。',
+      dshSearch: 'DSH 搜索词', dshSearchHint: '粘贴到 DSH 左上角的搜索框。搜索匹配消息原文和 DSH 标题。',
+      dshCli: 'CLI 命令', dshTrajectory: 'DSH 轨迹', dshTurn: (n) => '第 ' + n + ' 轮',
+      dshFilter: '轨迹搜索词', dshCopyFilter: '轨迹搜索词',
+      dshGuiReadOnly: 'GUI 只读', dshHeldHint: 'MCP 持有写锁。',
+      dshGuiIdle: '空闲时检查写锁', dshIdleHint: 'MCP 仍持锁时，GUI 才会以只读方式打开。空闲回收会释放写锁。',
+      dshGuiMayLock: 'GUI 可能占用写锁', dshFreeHint: '打开未加锁的会话后，GUI 会持锁直到 DSH 重启。若 MCP 之后还要续接，请用上方 TUI 命令，并退出 TUI 以释放写锁。',
       toolDist: '工具分布', noTools: '还没有工具调用', failN: (n) => ' · ' + n + ' 失败',
       files: '涉及文件', noFiles: '还没有读写文件', opW: '写', opR: '读', approvalsTitle: '审批',
       moreBelow: (n) => '↓ ' + n + ' 条',
@@ -414,6 +487,18 @@ button.span { width: 100%; text-align: left; }
     en: {
       htmlLang: 'en', switchTo: '中', switchLabel: '切换到中文',
       connecting: 'connecting', live: 'live', reconnecting: 'Reconnecting', disconnected: 'Disconnected', reconnect: 'Reconnect',
+      snapshot: 'snapshot', exportedAt: (at) => 'Exported ' + at, snapshotFoot: 'Read-only snapshot · events captured at export', snapshotTokens: 'Usage recorded in this snapshot.',
+      timeline: 'Timeline', allRuns: '← All runs', copyLink: 'Copy link', copyStepLink: 'Copy step link',
+      exportHtml: 'Export', exporting: 'Exporting…', exported: 'HTML snapshot downloaded', exportFailed: 'Export failed',
+      stepRange: (first, last, count) => '#' + first + '–#' + last + ' · ' + count + (count === 1 ? ' step' : ' steps'),
+      stripBins: (n) => n + ' bins',
+      bucketLabel: (first, last, count, issues, jump) =>
+        '#' + first + '–#' + last + ' · ' + count + ' steps' + (issues ? ' · ' + issues : '') + ' · jump to #' + jump,
+      bucketFailed: (n) => n + ' failed', bucketApprovals: (n) => n + (n === 1 ? ' approval' : ' approvals'),
+      jumpStep: '#step', jumpStepLabel: 'Jump to step number (press Enter)',
+      targetedStep: (step) => 'At step #' + step, missingStep: (step) => 'Step #' + step + ' is unavailable in this snapshot',
+      stepList: 'Task steps', timelineStrip: 'Step timeline', tool: 'Tool', mode: 'Mode', interrupt: 'interrupt', recorded: 'recorded',
+      step: 'Step', textPreview: 'Text preview', pendingRun: 'Queued run', runTokens: 'Usage for this run.',
       search: 'Search conversations, commands, errors', searchLabel: 'Search conversations', railLabel: 'Conversations', clearSearch: 'Clear search',
       pause: 'Pause', resume: 'Resume', paused: 'Updates paused', resumed: 'Updates resumed', pending: 'Updates waiting',
       light: 'Switch to light theme', dark: 'Switch to dark theme', copy: 'Copy', copied: 'Copied', copyFailed: 'Copy failed',
@@ -444,7 +529,6 @@ button.span { width: 100%; text-align: left; }
       chain: 'Call chain', runsCount: (n) => n + (n === 1 ? ' run' : ' runs') + ' · newest first', noRuns: 'Nothing dispatched in this conversation yet',
       turnN: (n) => 'turn ' + n + ' · ', escN: (n) => '⚠ ' + n + (n === 1 ? ' escalation' : ' escalations'), toolsSuffix: (n) => (n === 1 ? ' tool' : ' tools'),
       tokRunTitle: (i, cr, o) => 'This run: input ' + i + ' (cache read ' + cr + ') · output ' + o,
-      toolList: 'Tool calls',
       foot: 'Read-only · data from the local live event stream · reasoning is never written · click a run header to collapse',
       tokTitle: 'Token usage', tokNoData: 'No data yet: dispatch something and this conversation’s token usage shows up here, live.',
       tIn: 'input', tOut: 'output', tHit: 'cache hit', tUncached: 'uncached input', tCacheRead: 'cache read', tCacheWrite: 'cache write',
@@ -452,14 +536,23 @@ button.span { width: 100%; text-align: left; }
       lastN: (n, max) => 'last ' + n + ' · max ' + max, barTail: (i, o) => ': input ' + i + ' · output ' + o,
       tokFoot: 'From DSH’s own session record (cumulative, including runs from before the live view).',
       overview: 'Overview', kRuns: 'runs', kToolCalls: 'tool calls', kFailed: 'failed', kToolTime: 'tool time', kApprovals: 'approvals', kEscalations: 'escalations',
+      locateDsh: 'Locate in DSH', dshWorkspace: 'Workspace', dshTitle: 'DSH title',
+      dshFallbackTitle: 'Dashboard title (DSH title unavailable)', dshNoTitle: 'Title unavailable', dshTitleNote: 'DSH uses this title in its sidebar.',
+      dshSearch: 'DSH search text', dshSearchHint: 'Paste into Search at the top left of DSH. Search matches message text and DSH titles.',
+      dshCli: 'CLI command', dshTrajectory: 'DSH Trajectory', dshTurn: (n) => 'Turn ' + n,
+      dshFilter: 'Trajectory filter', dshCopyFilter: 'Copy filter',
+      dshGuiReadOnly: 'GUI opens read-only', dshHeldHint: 'MCP holds the write lock.',
+      dshGuiIdle: 'Idle lock may be released', dshIdleHint: 'The GUI opens read-only while MCP still holds the lock. Idle eviction releases it.',
+      dshGuiMayLock: 'GUI may claim the lock', dshFreeHint: 'Opening an unlocked session lets the GUI hold the lock until DSH restarts. If MCP will resume later, use the TUI command and exit TUI to release the lock.',
       toolDist: 'Tools', noTools: 'No tool calls yet', failN: (n) => ' · ' + n + ' failed',
       files: 'Files', noFiles: 'No files read or written yet', opW: 'W', opR: 'R', approvalsTitle: 'Approvals',
       moreBelow: (n) => '↓ ' + n + ' more',
     },
   };
   function pickLang() {
-    const fromUrl = (new URLSearchParams(location.search).get('lang') || '').toLowerCase();
+    const fromUrl = (params.get('lang') || '').toLowerCase();
     if (fromUrl === 'zh' || fromUrl === 'en') return fromUrl;
+    if (snapshot?.lang === 'zh' || snapshot?.lang === 'en') return snapshot.lang;
     const saved = store.get('dsh-live-lang');
     if (saved === 'zh' || saved === 'en') return saved;
     return /^zh/i.test(navigator.language || '') ? 'zh' : 'en';
@@ -508,33 +601,79 @@ button.span { width: 100%; text-align: left; }
   function announce(message) {
     $('live-announce').textContent = message;
   }
-  function copyButton(value, label, key) {
-    const b = button('copy', L.copy, async (e) => {
-      e.stopPropagation();
-      let copied = false;
+  async function copyText(value) {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch {
+      const field = h('textarea', 'sr-only');
+      field.readOnly = true;
+      field.value = value;
+      const focus = document.activeElement;
+      document.body.append(field);
       try {
-        await navigator.clipboard.writeText(value);
-        copied = true;
+        field.select();
+        return document.execCommand('copy');
       } catch {
-        const field = h('textarea', 'sr-only');
-        field.readOnly = true;
-        field.value = value;
-        const focus = document.activeElement;
-        document.body.append(field);
-        try {
-          field.select();
-          copied = document.execCommand('copy');
-        } catch {} finally {
-          field.remove();
-          focus?.focus({ preventScroll: true });
-        }
+        return false;
+      } finally {
+        field.remove();
+        focus?.focus({ preventScroll: true });
       }
+    }
+  }
+  function copyButton(value, label, key, { cls = 'copy', caption = L.copy } = {}) {
+    const b = button(cls, caption, async (e) => {
+      e.stopPropagation();
+      const copied = await copyText(value);
       b.textContent = copied ? L.copied : L.copyFailed;
       announce(b.textContent + ' · ' + label);
-      setTimeout(() => { b.textContent = L.copy; }, 1400);
+      setTimeout(() => { b.textContent = caption; }, 1400);
     }, key);
     labelButton(b, L.copy + ' · ' + label);
     return b;
+  }
+  function copyLinkButton(target, label, key) {
+    return button('small-btn', label, async (e) => {
+      e.stopPropagation();
+      const url = navigate(target, false);
+      const copied = await copyText(url);
+      announce((copied ? L.copied : L.copyFailed) + ' · ' + label);
+    }, key);
+  }
+  let exportStatusVersion = 0;
+  function exportStatus(message, done = false) {
+    const status = $('export-status');
+    const version = ++exportStatusVersion;
+    status.textContent = message;
+    status.hidden = false;
+    announce(message);
+    if (done) setTimeout(() => { if (version === exportStatusVersion) status.hidden = true; }, 4000);
+  }
+  async function exportRun(c, r) {
+    const search = new URLSearchParams({ t: token, conv: c.id, run: r.run, lang });
+    const prefix = 'step/' + runKey(c.id, r.run) + '/';
+    if (stepTarget.startsWith(prefix)) search.set('step', stepTarget.slice(prefix.length));
+    exportStatus(L.exporting);
+    try {
+      const response = await fetch('/export?' + search);
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const filename = /filename="([A-Za-z0-9._-]{1,100})"/.exec(response.headers.get('Content-Disposition') || '')?.[1];
+      const link = h('a');
+      link.download = filename || 'dsh-timeline.html';
+      const url = URL.createObjectURL(await response.blob());
+      try {
+        link.href = url;
+        document.body.append(link);
+        link.click();
+      } finally {
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      exportStatus(L.exported, true);
+    } catch {
+      exportStatus(L.exportFailed, true);
+    }
   }
   function updateTheme() {
     const theme = document.documentElement.dataset.theme;
@@ -550,7 +689,7 @@ button.span { width: 100%; text-align: left; }
     $('pending-dot').hidden = !pendingView;
     labelButton($('pause-btn'), [paused ? L.resume : L.pause, pendingView ? L.pending : ''].filter(Boolean).join(' · '));
   }
-  const now = () => paused ? pausedAt : Date.now();
+  const now = () => snapshot ? Date.parse(snapshot.exported_at) : paused ? pausedAt : Date.now();
   const short = (id) => String(id || '').slice(0, 8);
   const base = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || p || '';
   function dur(v) {
@@ -591,19 +730,119 @@ button.span { width: 100%; text-align: left; }
     return out;
   }
   const containsQuery = (value) => value && String(value).toLowerCase().includes(q);
-  function match(c) {
-    if (statFilter !== 'all' && !c.runs.some((r) =>
-      statFilter === 'pending' ? r.pending_approvals > 0 : statFilter === 'escalations' ? r.escalations > 0 : r.status === statFilter)) return false;
-    return !q || [c.title, c.id, c.cwd, c.client].some(containsQuery) || c.runs.some((r) =>
+  function matchesStat(c) {
+    return statFilter === 'all' || c.runs.some((r) =>
+      statFilter === 'pending' ? r.pending_approvals > 0 : statFilter === 'escalations' ? r.escalations > 0 : r.status === statFilter);
+  }
+  function matchesQuery(c) {
+    return !q || [c.title, c.dsh_title, c.id, c.cwd, c.client].some(containsQuery) || c.runs.some((r) =>
       [r.error, r.prompt_preview].some(containsQuery) || r.items.some((it) =>
         [it.name, it.title, it.input_preview, it.command_preview].some(containsQuery)));
   }
-  function selectConversation(id) {
+  const match = (c) => matchesStat(c) && matchesQuery(c);
+  function selectConversation(id, keepFilters = false) {
     if (selected === id) return;
-    toolFilter = '';
-    fileFilter = '';
+    if (!keepFilters) {
+      toolFilter = '';
+      fileFilter = '';
+    }
     selected = id;
-    if (id) store.set('dsh-live-sel', id);
+    if (id && !snapshotNode) store.set('dsh-live-sel', id);
+  }
+  const runKey = (conv, run) => [conv, run].map((id) => encodeURIComponent(String(id).toWellFormed())).join('/');
+  const stepKey = (key, step) => 'step/' + key + '/' + step;
+  const itemStep = (it, index) => Number.isSafeInteger(it.step) && it.step > 0 ? it.step : index + 1;
+
+  function queueNavigation(target, scroll) {
+    pendingTarget = { ...target, scroll };
+    stepTarget = '';
+    jumpToRun = '';
+    jumpToStep = '';
+    missingStep = null;
+    render();
+  }
+  function readHash() {
+    const hash = location.hash || '';
+    if (handledHash === hash) return;
+    handledHash = hash;
+    const query = new URLSearchParams(hash.slice(1));
+    const conv = query.get('conv');
+    const run = query.get('run');
+    const number = query.get('step') || '';
+    const step = /^[0-9]+$/.test(number) ? Number(number) : 0;
+    const task = query.get('view') === 'task';
+    if (step > 0 && Number.isSafeInteger(step)) queueNavigation({ conv, run, step, task }, true);
+    else if (conv || run || task) queueNavigation({ conv, run, task }, true);
+    else queueNavigation({ ...snapshot?.target, task: snapshot?.scope === 'run' }, true);
+  }
+  function navigate(target, scroll = true) {
+    const query = new URLSearchParams();
+    if (snapshot?.scope !== 'run') {
+      if (target.conv) query.set('conv', target.conv);
+      if (target.run) query.set('run', target.run);
+    }
+    if (target.step) query.set('step', target.step);
+    if (snapshot?.scope !== 'run' && target.task) query.set('view', 'task');
+    const hash = query.size ? '#' + query : '';
+    const href = location.href?.split('#')[0];
+    const url = (href || '') + hash;
+    handledHash = hash;
+    try {
+      if (href && typeof history !== 'undefined' && history.replaceState) history.replaceState(null, '', url);
+      else if (location.hash !== hash) location.hash = hash;
+    } catch {
+      if (location.hash !== hash) location.hash = hash;
+    }
+    queueNavigation(snapshot?.scope === 'run' && !target.step ? { ...target, step: snapshot.target?.step } : target, scroll);
+    return url;
+  }
+  function enterConversation(id) {
+    if (protectedSelection()) return;
+    selectConversation(id);
+    navigate({ conv: id }, false);
+  }
+  function resolveTarget() {
+    if (!pendingTarget) return;
+    const { conv, run, step, task, scroll } = pendingTarget;
+    const all = convs();
+    const c = conv ? all.find((x) => x.id === conv)
+      : all.find((x) => x.id === selected) || all.find((x) => x.state === 'running') || all[0];
+    if (c) {
+      selectConversation(c.id, true);
+      if (!matchesQuery(c)) {
+        q = $('q').value = '';
+        $('clear-q').hidden = true;
+      }
+      if (!matchesStat(c)) statFilter = 'all';
+      const r = run ? c.runs.find((x) => x.run === run)
+        : (step || task) ? c.runs.find((x) => runKey(c.id, x.run) === focusedRun) || c.runs.at(-1) : null;
+      if (r) {
+        const key = runKey(c.id, r.run);
+        if (snapshot?.scope === 'run' || task) focusedRun = key;
+        else if (conv || run) focusedRun = '';
+        collapsed.delete(key);
+        const item = step ? r.items.find((it, index) => itemStep(it, index) === step) : null;
+        if (!step || item) revealRun(r, c.cwd, item);
+        if (item) {
+          stepTarget = stepKey(key, step);
+          expandedSpans.add(stepTarget);
+          if (scroll) jumpToStep = stepTarget;
+        } else if (!step && scroll) jumpToRun = key;
+        if (!step || item) {
+          pendingTarget = null;
+          return;
+        }
+      } else if (!run && !step && !task) {
+        focusedRun = '';
+        pendingTarget = null;
+        return;
+      }
+    }
+    if (snapshotNode) {
+      pendingTarget = null;
+      missingStep = step;
+      if (step) announce(L.missingStep(step));
+    }
   }
 
   function renderStats() {
@@ -643,8 +882,10 @@ button.span { width: 100%; text-align: left; }
       const grp = h('section', 'grp');
       const gh = h('div', 'grp-h');
       gh.append(h('b', null, g.client || L.unknownClient));
-      gh.append(h('span', 'mono', 'pid ' + (g.pid || '?')));
-      if (!g.alive) gh.append(h('span', 'gone', L.exited));
+      if (!snapshotNode) {
+        gh.append(h('span', 'mono', 'pid ' + (g.pid || '?')));
+        if (!g.alive) gh.append(h('span', 'gone', L.exited));
+      }
       grp.append(gh);
       for (const c of list) {
         const row = h('div', 'cv' + (c.id === selected ? ' sel' : ''));
@@ -666,7 +907,7 @@ button.span { width: 100%; text-align: left; }
         p.title = c.cwd || '';
         sub.append(p);
         row.append(sub);
-        const pick = () => { if (!protectedSelection()) { selectConversation(c.id); render(); } };
+        const pick = () => enterConversation(c.id);
         row.addEventListener('click', pick);
         row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
         grp.append(row);
@@ -696,12 +937,158 @@ button.span { width: 100%; text-align: left; }
     return String(txt).replace(prefix, (_, sep) => sep ? '' : '.');
   }
 
-  function spanRow(it, run, t0, total, cwd) {
+  function toolStatus(it) {
+    return it.status === 'completed' ? 'ok' : it.status === 'failed' ? 'fail' : it.status === 'unfinished' ? 'muted' : 'live';
+  }
+  const STEP_SEVERITY = { fail: 5, stop: 4, live: 3, warn: 2, note: 1, ok: 0, muted: -1 };
+  function classifyStep(it) {
+    if (it.kind === 'tool') {
+      const cls = toolStatus(it);
+      return {
+        cls,
+        label: it.name || it.title || L.tool,
+        status: dur(it.elapsed_ms) || TOOL[it.status] || it.status || L.waiting,
+      };
+    }
+    if (it.kind === 'approval') {
+      return {
+        cls: 'warn',
+        label: L.approval,
+        status: it.decided ? decisionText(it.decided) : MODE[it.mode] || it.mode || L.waiting,
+      };
+    }
+    if (it.kind === 'interject') {
+      return {
+        cls: 'note',
+        label: L.interject,
+        status: L.INTERJECT_MODE[it.mode] || it.mode || L.recorded,
+      };
+    }
+    return { cls: 'stop', label: L.interrupt, status: L.interrupted };
+  }
+  function timelineStrip(c, r, items, task) {
+    const key = runKey(c.id, r.run);
+    const header = h('div', 'tl-head');
+    const bucketed = items.length > MAX_STRIP_SEGMENTS;
+    const strip = h('div', 'tl-strip' + (bucketed || items.length >= 25 ? ' dense' : ''));
+    strip.setAttribute('role', 'group');
+    strip.setAttribute('aria-label', L.timelineStrip);
+    const meta = h('span', 'tl-meta');
+    meta.append(h('span', 'mono', L.stepRange(items[0].step, items.at(-1).step, items.length)));
+    if (bucketed) meta.append(h('span', 'muted', L.stripBins(MAX_STRIP_SEGMENTS)));
+    header.append(meta);
+    const tools = h('span', 'tl-tools');
+    let targetedStep = null;
+
+    if (!bucketed) {
+      for (const { it, step } of items) {
+        const { cls, label, status } = classifyStep(it);
+        const id = stepKey(key, step);
+        const targeted = id === stepTarget;
+        const segment = button('tl-segment ' + cls + (targeted ? ' step-target' : ''), '',
+          () => navigate({ conv: c.id, run: r.run, step, task }), 'segment/' + id);
+        segment.dataset.step = String(step);
+        segment.style.flexGrow = String(Math.min(5, 1 + Math.log10(1 + Math.max(0, Number(it.elapsed_ms) || 0) / 100)));
+        labelButton(segment, ['#' + step, label, status].filter(Boolean).join(' · '));
+        if (targeted) {
+          segment.setAttribute('aria-current', 'step');
+          targetedStep = step;
+        }
+        strip.append(segment);
+      }
+    } else {
+      const hotspots = [];
+      for (let i = 0; i < MAX_STRIP_SEGMENTS; i++) {
+        const start = Math.floor((i * items.length) / MAX_STRIP_SEGMENTS);
+        const end = Math.floor(((i + 1) * items.length) / MAX_STRIP_SEGMENTS);
+        if (end <= start) continue;
+        const slice = items.slice(start, end);
+        let best = null;
+        let bestRank = -2;
+        let failed = 0;
+        let approvals = 0;
+        let totalMs = 0;
+        let matchedStep = null;
+        for (const entry of slice) {
+          const info = classifyStep(entry.it);
+          const sev = STEP_SEVERITY[info.cls] ?? 0;
+          if (sev > bestRank) { bestRank = sev; best = { ...entry, ...info }; }
+          if (info.cls === 'fail' || info.cls === 'stop') { failed++; hotspots.push({ step: entry.step, cls: info.cls, sev }); }
+          else if (info.cls === 'warn') { approvals++; hotspots.push({ step: entry.step, cls: info.cls, sev }); }
+          totalMs += Math.max(0, Number(entry.it.elapsed_ms) || 0);
+          if (stepKey(key, entry.step) === stepTarget) matchedStep = entry.step;
+        }
+        const jumpStep = matchedStep ?? (bestRank >= 2 ? best.step : slice[0].step);
+        const cls = best?.cls || 'muted';
+        const targeted = matchedStep != null;
+        const segment = button('tl-segment ' + cls + (targeted ? ' step-target' : ''), '',
+          () => navigate({ conv: c.id, run: r.run, step: jumpStep, task }), 'segment/' + key + '/b' + i);
+        segment.dataset.step = String(jumpStep);
+        segment.dataset.stepStart = String(slice[0].step);
+        segment.dataset.stepEnd = String(slice.at(-1).step);
+        segment.style.flexGrow = String(Math.min(2.5, 1 + Math.log10(1 + totalMs / 500) * 0.5));
+        const issueParts = [];
+        if (failed) issueParts.push(L.bucketFailed(failed));
+        if (approvals) issueParts.push(L.bucketApprovals(approvals));
+        labelButton(segment, L.bucketLabel(slice[0].step, slice.at(-1).step, slice.length, issueParts.join(L.listSep), jumpStep));
+        if (targeted) {
+          segment.setAttribute('aria-current', 'step');
+          targetedStep = matchedStep;
+        }
+        strip.append(segment);
+      }
+      if (hotspots.length) {
+        hotspots.sort((a, b) => b.sev - a.sev || a.step - b.step);
+        for (const mark of hotspots.slice(0, 5)) {
+          const prefix = mark.cls === 'warn' ? '◆ #' : '✗ #';
+          tools.append(button('tl-mark ' + mark.cls, prefix + mark.step,
+            () => navigate({ conv: c.id, run: r.run, step: mark.step, task }), 'mark/' + stepKey(key, mark.step)));
+        }
+        if (hotspots.length > 5) tools.append(h('span', 'muted', '+' + (hotspots.length - 5)));
+      }
+    }
+
+    if (items.length >= 10) {
+      const jump = h('input', 'tl-jump');
+      jump.type = 'text';
+      jump.inputMode = 'numeric';
+      jump.placeholder = L.jumpStep;
+      jump.setAttribute('aria-label', L.jumpStepLabel);
+      jump.title = L.jumpStepLabel;
+      jump.dataset.focusKey = 'jump/' + key;
+      jump.value = jumpDrafts.get(key) || '';
+      jump.addEventListener('input', () => jumpDrafts.set(key, jump.value));
+      jump.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const raw = jump.value.trim().replace(/^#/, '');
+          const n = /^[0-9]+$/.test(raw) ? Number(raw) : 0;
+          if (n > 0 && Number.isSafeInteger(n)) {
+            e.preventDefault();
+            jumpDrafts.delete(key);
+            jump.value = '';
+            jump.blur();
+            navigate({ conv: c.id, run: r.run, step: n, task });
+          }
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          jumpDrafts.delete(key);
+          jump.value = '';
+          jump.blur();
+        }
+      });
+      tools.append(jump);
+    }
+    if (targetedStep != null) tools.append(h('span', 'target-label', L.targetedStep(targetedStep)));
+    if (tools.childElementCount) header.append(tools);
+    return [header, strip];
+  }
+  function spanRow(it, run, t0, total, cwd, step) {
+    const number = h('span', 'step-no', '#' + step);
     if (it.kind === 'tool') {
       const st = it.status;
-      const cls = st === 'completed' ? 'ok' : st === 'failed' ? 'fail' : st === 'unfinished' ? '' : 'live';
+      const cls = toolStatus(it);
       const row = button('span ' + cls);
-      const s = h('span', 'st'); s.append(h('i')); row.append(s);
+      const s = h('span', 'st'); s.append(h('i')); row.append(number, s);
       const label = it.name || it.title || 'tool';
       const nm = h('span', 'nm', label);
       if (it.tool_kind && it.tool_kind !== 'other' && it.tool_kind !== label) nm.append(h('span', 'kd', it.tool_kind));
@@ -714,7 +1101,7 @@ button.span { width: 100%; text-align: left; }
     }
     if (it.kind === 'approval') {
       const row = button('span flagged');
-      row.append(h('span', 'st', '◆'));
+      row.append(number, h('span', 'st', '◆'));
       row.append(h('span', 'nm', L.approval));
       const inp = h('span', 'in');
       if (it.escalation) inp.append(h('span', 'esc', '⚠ ' + it.escalation));
@@ -727,8 +1114,8 @@ button.span { width: 100%; text-align: left; }
       row.append(h('span', 'tm', it.mode === 'ask' && !d ? L.waiting : ''));
       return row;
     }
-    const row = h('div', 'span note' + (it.kind === 'interrupt' ? ' stop' : ''));
-    row.append(h('span', 'st', it.kind === 'interrupt' ? '■' : '↪'));
+    const row = button('span note' + (it.kind === 'interrupt' ? ' stop' : ''));
+    row.append(number, h('span', 'st', it.kind === 'interrupt' ? '■' : '↪'));
     row.append(h('span', 'nm', it.kind === 'interrupt' ? L.interrupted : L.interject + (it.mode ? ' · ' + (L.INTERJECT_MODE[it.mode] || it.mode) : '')));
     row.append(h('span', 'in', it.text_preview || ''));
     row.append(h('span'));
@@ -738,32 +1125,57 @@ button.span { width: 100%; text-align: left; }
   function decisionText(d) {
     return '→ ' + (d.decision || d.effective || '') + (d.by ? L.byParen(L.BY[d.by] || d.by) : '');
   }
-  function detailDrawer(it, key) {
+  function literalExcerpt(value) {
+    if (typeof value !== 'string') return '';
+    // A truncation or redaction marker is not part of the original message.
+    const prefix = value.split(/\[redacted\]/i, 1)[0].trim();
+    return Array.from(prefix).slice(0, 80).join('').replace(/(?:…+|\.{3,})$/u, '').trimEnd();
+  }
+  function trajectoryFilter(it, cwd) {
+    const path = it.input_preview?.split(' · ', 1)[0];
+    const input = looksLikePath(path) ? rel(path, cwd) : it.input_preview;
+    for (const value of [it.command_preview, input, it.title, it.text_preview, it.name, it.tool]) {
+      const excerpt = literalExcerpt(value);
+      if (excerpt) return excerpt;
+    }
+    return '';
+  }
+  function detailDrawer(it, key, { target, turn, cwd }) {
     const detail = h('div', 'span-detail');
-    for (const field of ['input_preview', 'command_preview', 'title']) {
+    const head = h('div', 'detail-h');
+    head.append(h('span', 'step-no', '#' + target.step), copyLinkButton(target, L.copyStepLink, key + '/link'));
+    const filter = trajectoryFilter(it, cwd);
+    if (filter) head.append(copyButton(filter, L.dshFilter, key + '/filter', { cls: 'small-btn', caption: L.dshCopyFilter }));
+    detail.append(head);
+    for (const field of ['input_preview', 'command_preview', 'title', 'text_preview']) {
       if (!it[field]) continue;
-      const heading = h('div', 'preview-h', L.FIELD[field]);
-      heading.append(copyButton(it[field], L.FIELD[field], key + '/' + field));
+      const label = field === 'text_preview' ? L.textPreview : L.FIELD[field];
+      const heading = h('div', 'preview-h', label);
+      heading.append(copyButton(it[field], label, key + '/' + field));
       detail.append(heading, h('pre', null, it[field]));
     }
     const meta = h('dl', 'metadata');
     const localTime = (ts) => ts && new Date(ts).toLocaleString(L.htmlLang);
-    const add = (field, value) => {
+    const add = (field, value, label = L.FIELD[field]) => {
       if (value == null || value === '') return;
       const pair = h('div');
-      const term = h('dt', null, L.FIELD[field]);
+      const term = h('dt', null, label);
       term.title = field;
       pair.append(term, h('dd', null, value));
       meta.append(pair);
     };
+    add('step', target.step, L.step);
+    if (turn != null) add('turn', L.dshTurn(turn), L.dshTrajectory);
     add('tool_call_id', it.tool_call_id ?? it.id);
     add('approval_id', it.approval_id);
-    add('status', TOOL[it.status] || it.status || it.decided?.effective || MODE[it.mode] || it.mode);
+    add('status', TOOL[it.status] || it.status || it.decided?.effective || MODE[it.mode]);
     add('at', localTime(it.at));
     add('last_at', localTime(it.last_at));
     add('elapsed_ms', it.elapsed_ms);
     add('escalation', it.escalation);
-    add('mode', it.mode);
+    add('mode', it.kind === 'approval' ? it.mode : L.INTERJECT_MODE[it.mode] || it.mode,
+      it.kind === 'approval' ? L.FIELD.mode : L.mode);
+    add('pending_run', it.pending_run, L.pendingRun);
     if (it.decided) {
       const d = it.decided;
       add('decision', d.decision);
@@ -774,26 +1186,50 @@ button.span { width: 100%; text-align: left; }
     detail.append(meta);
     return detail;
   }
-  function attachDrawer(row, it, key, spans, box) {
+  function attachDrawer(row, it, key, spans, box, details) {
+    row.id = key;
+    row.dataset.step = String(details.target.step);
     row.dataset.focusKey = key;
+    if (key === stepTarget) {
+      row.classList.add('step-target');
+      row.setAttribute('aria-current', 'step');
+    }
     row.setAttribute('aria-expanded', String(expandedSpans.has(key)));
-    if (expandedSpans.has(key)) spans.append(detailDrawer(it, key));
+    if (expandedSpans.has(key)) spans.append(detailDrawer(it, key, details));
     row.addEventListener('click', () => {
       if (protectedSelection()) return;
       if (expandedSpans.delete(key)) row.nextElementSibling.remove();
       else {
         expandedSpans.add(key);
-        row.after(detailDrawer(it, key));
+        row.after(detailDrawer(it, key, details));
       }
       row.setAttribute('aria-expanded', String(expandedSpans.has(key)));
       updateEdges(spans, box);
     });
   }
-  function matchesSpan(it, cwd) {
-    if (issuesOnly && it.kind !== 'approval' && !(it.kind === 'tool' && it.status === 'failed')) return false;
-    if (toolFilter && (it.kind !== 'tool' || (it.name || it.title || 'tool') !== toolFilter)) return false;
-    return !fileFilter || [it.input_preview, it.command_preview, it.title, it.text_preview].some((v) =>
-      v && rel(v, cwd).replaceAll('\\', '/').includes(fileFilter.replaceAll('\\', '/')));
+  function spanBlockers(it, cwd) {
+    const blocks = [];
+    if (issuesOnly && it?.kind !== 'approval' && !(it?.kind === 'tool' && it.status === 'failed')) blocks.push('issues');
+    if (toolFilter && (it?.kind !== 'tool' || (it.name || it.title || 'tool') !== toolFilter)) blocks.push('tool');
+    if (fileFilter && ![it?.input_preview, it?.command_preview, it?.title, it?.text_preview].some((v) =>
+      v && rel(v, cwd).replaceAll('\\', '/').includes(fileFilter.replaceAll('\\', '/')))) blocks.push('file');
+    return blocks;
+  }
+  function revealRun(run, cwd, target) {
+    if (!issuesOnly && !toolFilter && !fileFilter) return;
+    const hasError = run.error || run.status === 'error';
+    let blocks = spanBlockers(target, cwd);
+    if (!target) {
+      if (hasError) blocks = blocks.filter((filter) => filter !== 'issues');
+      for (const it of run.items) {
+        const candidate = spanBlockers(it, cwd);
+        if (candidate.length < blocks.length) blocks = candidate;
+        if (!blocks.length) break;
+      }
+    }
+    if (blocks.includes('issues')) issuesOnly = false;
+    if (blocks.includes('tool')) toolFilter = '';
+    if (blocks.includes('file')) fileFilter = '';
   }
 
   /** 时间条：工具在本轮里的起点与时长（类似 trace 瀑布图）。 */
@@ -834,6 +1270,7 @@ button.span { width: 100%; text-align: left; }
   function renderMain(c) {
     const main = $('main');
     main.replaceChildren();
+    if (missingStep && !c) main.append(h('p', 'timeline-notice', L.missingStep(missingStep)));
     if (!c) {
       const e = h('div', 'empty');
       if (q || statFilter !== 'all') {
@@ -870,7 +1307,8 @@ button.span { width: 100%; text-align: left; }
       facts.append(f);
     };
     fact(L.fState, STATE[c.state] || c.state);
-    fact(L.fClient, (c.client || L.unknown) + ' · pid ' + (c.writer ? String(c.writer).split(':')[0] : '?') + (c.writer_alive ? '' : L.exitedParen));
+    const client = c.client || L.unknown;
+    fact(L.fClient, snapshotNode ? client : client + ' · pid ' + (c.writer ? String(c.writer).split(':')[0] : '?') + (c.writer_alive ? '' : L.exitedParen));
     fact(L.fPermission, [c.permission, c.on_approval].filter(Boolean).join(' · '));
     fact(L.fModel, c.model);
     fact(L.fConvId, short(c.id), 'mono', c.id);
@@ -881,12 +1319,19 @@ button.span { width: 100%; text-align: left; }
     const cols = h('div', 'cols');
     const left = h('div');
     left.style.minWidth = '0';
+    const focus = c.runs.find((r) => runKey(c.id, r.run) === focusedRun);
+    const runs = focus ? [focus] : [...c.runs].reverse();
+    if (focus) left.classList.add('task-view');
     const sh = h('div', 'sec-h');
-    sh.append(h('h2', null, L.chain), h('span', null, L.runsCount(c.runs.length)));
-    const allExpanded = c.runs.every((r) => !collapsed.has(c.id + '/' + r.run));
-    if (c.runs.length) sh.append(button('small-btn', allExpanded ? L.collapseAll : L.expandAll, () => {
-      for (const r of c.runs) {
-        const key = c.id + '/' + r.run;
+    if (focus && snapshot?.scope !== 'run') {
+      sh.append(button('small-btn', L.allRuns, () => navigate({ conv: c.id }, false), 'all-runs'));
+    }
+    sh.append(h('h2', null, focus ? L.timelineStrip : L.chain));
+    if (!focus) sh.append(h('span', null, L.runsCount(runs.length)));
+    const allExpanded = runs.every((r) => !collapsed.has(runKey(c.id, r.run)));
+    if (runs.length) sh.append(button('small-btn', allExpanded ? L.collapseAll : L.expandAll, () => {
+      for (const r of runs) {
+        const key = runKey(c.id, r.run);
         if (allExpanded) collapsed.add(key);
         else collapsed.delete(key);
       }
@@ -907,19 +1352,20 @@ button.span { width: 100%; text-align: left; }
       sh.append(chip);
     }
     left.append(sh);
+    if (missingStep) left.append(h('p', 'timeline-notice', L.missingStep(missingStep)));
 
     const turns = h('div', 'turns');
-    const runs = [...c.runs].reverse();
     if (!runs.length) {
       const e = h('div', 'empty');
       e.append(h('h3', null, L.noRuns));
       turns.append(e);
     }
     for (const r of runs) {
-      const items = r.items.filter((it) => matchesSpan(it, c.cwd));
+      const allItems = r.items.map((it, index) => ({ it, step: itemStep(it, index) }));
+      const items = allItems.filter(({ it }) => !spanBlockers(it, c.cwd).length);
       const hasIssue = r.error || r.status === 'error';
       if (!items.length && (toolFilter || fileFilter || (issuesOnly && !hasIssue))) continue;
-      const key = c.id + '/' + r.run;
+      const key = runKey(c.id, r.run);
       const turn = h('div', 'turn ' + r.status + (collapsed.has(key) ? ' collapsed' : ''));
       turn.id = 'turn/' + key;
       turn.append(h('span', 'node'));
@@ -947,6 +1393,22 @@ button.span { width: 100%; text-align: left; }
       if (r.client && r.client !== c.client) head.append(h('span', 'tag ghost', r.client));
       if (r.escalations) head.append(h('span', 'tag warn', L.escN(r.escalations)));
       if (r.pending_approvals) head.append(h('span', 'tag warn', L.pendN(r.pending_approvals)));
+      const actions = h('div', 'run-actions');
+      const runTarget = { conv: c.id, run: r.run, task: true };
+      if (snapshot?.scope !== 'run') {
+        const timeline = button('small-btn', L.timeline, (e) => {
+          e.stopPropagation();
+          navigate(focus ? { conv: c.id } : runTarget, false);
+        }, 'timeline/' + key);
+        timeline.setAttribute('aria-pressed', String(!!focus));
+        actions.append(timeline);
+      }
+      actions.append(copyLinkButton(runTarget, L.copyLink, 'link/' + key));
+      if (!snapshotNode) actions.append(button('small-btn', L.exportHtml, (e) => {
+        e.stopPropagation();
+        return exportRun(c, r);
+      }, 'export/' + key));
+      head.append(actions);
       const right = h('span', 'right');
       const tools = r.items.filter((x) => x.kind === 'tool').length;
       const n = r.tool_count != null ? r.tool_count : tools;
@@ -971,26 +1433,28 @@ button.span { width: 100%; text-align: left; }
       const body = h('div', 'body');
       if (r.prompt_preview) body.append(h('div', 'prompt', r.prompt_preview));
       if (r.error) body.append(h('div', 'errline', r.error));
+      let strip;
+      if (allItems.length) {
+        const [header, timeline] = timelineStrip(c, r, allItems, !!focus);
+        body.append(header, timeline);
+        strip = timeline;
+      }
       if (items.length) {
         const boxEl = h('div', 'spans-box');
         const spans = h('div', 'spans');
         spans.dataset.key = key;
         spans.tabIndex = 0; // 键盘也能滚（方向键 / PageDown）
-        spans.setAttribute('aria-label', L.toolList);
-        const occurrences = new Map();
-        for (const it of items) {
-          const row = spanRow(it, r, t0, total, c.cwd);
+        spans.setAttribute('aria-label', L.stepList);
+        for (const { it, step } of items) {
+          const row = spanRow(it, r, t0, total, c.cwd, step);
           spans.append(row);
-          if (it.kind !== 'tool' && it.kind !== 'approval') continue;
-          // Automatic approvals may lack IDs, even for repeated calls in the same millisecond.
-          const identity = JSON.stringify([it.kind, it.approval_id ?? it.id ?? [it.at, it.tool_call_id, it.title, it.command_preview]]);
-          const index = occurrences.get(identity) || 0;
-          occurrences.set(identity, index + 1);
-          attachDrawer(row, it, key + '/' + identity + '/' + index, spans, boxEl);
+          attachDrawer(row, it, stepKey(key, step), spans, boxEl, {
+            target: { ...runTarget, step, task: !!focus }, turn: r.turn, cwd: c.cwd,
+          });
         }
         boxEl.append(spans, h('span', 'spans-count'));
         body.append(boxEl);
-        pendingScroll.push({ spans, box: boxEl, key, running: r.status === 'running' });
+        pendingScroll.push({ spans, box: boxEl, key, running: r.status === 'running', strip });
       }
       card.append(body);
       turn.append(card);
@@ -998,14 +1462,14 @@ button.span { width: 100%; text-align: left; }
     }
     if (!turns.childElementCount) turns.append(h('div', 'empty', L.noMatchingRuns));
     left.append(turns);
-    left.append(h('div', 'foot', L.foot));
-    cols.append(left, inspector(c));
+    left.append(h('div', 'foot', snapshotNode ? L.snapshotFoot : L.foot));
+    cols.append(left, inspector(c, focus));
     wrap.append(cols);
     main.append(wrap);
   }
 
   /** Token 面板：会话累计（DSH 记录）、构成、上下文窗口、每回合用量。 */
-  function tokenPanel(c) {
+  function tokenPanel(c, focused) {
     const p = h('section', 'panel');
     p.append(h('h3', null, L.tokTitle));
     const k = c.tokens;
@@ -1067,24 +1531,16 @@ button.span { width: 100%; text-align: left; }
       p.append(sh);
       const sp = h('div', 'spark');
       runs.forEach((r, i) => {
-        const key = c.id + '/' + r.run;
-        const bar = button(r.status === 'running' ? 'cur' : '', '', () => {
-          if (!$('turn/' + key)) {
-            issuesOnly = false;
-            toolFilter = '';
-            fileFilter = '';
-          }
-          collapsed.delete(key);
-          jumpToRun = key;
-          render();
-        }, 'spark/' + key);
+        const key = runKey(c.id, r.run);
+        const bar = button(r.status === 'running' ? 'cur' : '', '',
+          () => navigate({ conv: c.id, run: r.run, task: focused }), 'spark/' + key);
         bar.style.height = Math.max(6, (per[i] / max) * 100) + '%';
         labelButton(bar, (r.turn ? L.turnN(r.turn) : '') + r.run + L.barTail(tin(r.tokens).toLocaleString(), r.tokens.output.toLocaleString()));
         sp.append(bar);
       });
       p.append(sp);
     }
-    p.append(h('div', 'foot', L.tokFoot));
+    p.append(h('div', 'foot', focused ? L.runTokens : snapshotNode ? L.snapshotTokens : L.tokFoot));
     return p;
   }
 
@@ -1094,12 +1550,71 @@ button.span { width: 100%; text-align: left; }
   const WRITE_TOOLS = /^(write|edit|create|patch|apply|replace|delete|move|rename|mkdir)/i;
   const looksLikePath = (s) => !!s && !/\s/.test(s) && (/[\\/]/.test(s) || /\.[A-Za-z0-9]{1,8}$/.test(s));
 
+  function resumeCommand(id) {
+    const prefix = 'dsh tui --resume ';
+    if (/^[A-Za-z0-9._-]+$/.test(id)) return prefix + id;
+    const platform = navigator.userAgentData?.platform || navigator.platform || '';
+    const escaped = /^win/i.test(platform)
+      ? id.replace(/['‘’]/g, (quote) => quote + quote)
+      : id.replaceAll("'", "'\\''");
+    return prefix + "'" + escaped + "'";
+  }
+  function locateDshPanel(c, focused) {
+    const panel = h('section', 'panel dsh-locate');
+    panel.append(h('h3', null, L.locateDsh));
+    const facts = h('dl', 'dsh-facts');
+    const add = (label, value, copyKey, monospace = false) => {
+      const row = h('div');
+      const term = h('dt', null, label);
+      const content = h('dd');
+      content.append(h(monospace ? 'code' : 'bdi', monospace ? 'mono' : null, value));
+      if (copyKey) content.append(copyButton(value, label, copyKey + '/' + c.id, { cls: 'small-btn' }));
+      row.append(term, content);
+      facts.append(row);
+      return row;
+    };
+    if (c.cwd) add(L.dshWorkspace, base(c.cwd));
+    const title = c.dsh_title || c.title;
+    const titleRow = add(c.dsh_title || !title ? L.dshTitle : L.dshFallbackTitle,
+      title || L.dshNoTitle, title ? 'dsh-title' : '');
+    if (c.dsh_title && c.title && c.dsh_title !== c.title) titleRow.append(h('p', 'dsh-title-note', L.dshTitleNote));
+
+    const recent = [...c.runs].reverse();
+    const candidates = [focused, ...recent.filter(r => r.status === 'running'), ...recent];
+    const search = candidates.map(r => literalExcerpt(r?.prompt_preview)).find(Boolean);
+    if (search) add(L.dshSearch, search, 'dsh-search', true).append(h('p', 'muted dsh-hint', L.dshSearchHint));
+    add(L.dshCli, resumeCommand(c.id), 'dsh-cli', true);
+    panel.append(facts);
+
+    if (!snapshotNode) {
+      const lock = h('div', 'dsh-lock');
+      let tone, label, hint;
+      if (c.state === 'running' || c.state === 'queued') {
+        tone = 'done';
+        label = L.dshGuiReadOnly;
+        hint = L.dshHeldHint;
+      } else if (c.state === 'closed' || !c.writer_alive) {
+        tone = 'warn';
+        label = L.dshGuiMayLock;
+        hint = L.dshFreeHint;
+      } else {
+        tone = 'ghost';
+        label = L.dshGuiIdle;
+        hint = L.dshIdleHint;
+      }
+      lock.append(h('span', 'tag ' + tone, label), h('p', 'muted dsh-hint', hint));
+      panel.append(lock);
+    }
+    return panel;
+  }
+
   /** 右侧检查器：这个会话的总量、工具分布、涉及文件、审批。 */
-  function inspector(c) {
+  function inspector(c, focused) {
     const box = h('aside', 'inspector');
+    const runs = focused ? [focused] : c.runs;
     const tools = [];
     const approvals = [];
-    for (const r of c.runs) for (const it of r.items) {
+    for (const r of runs) for (const it of r.items) {
       if (it.kind === 'tool') tools.push(it);
       else if (it.kind === 'approval') approvals.push(it);
     }
@@ -1115,15 +1630,15 @@ button.span { width: 100%; text-align: left; }
       k.append(h('b', null, String(v)), h('span', null, label));
       kpis.append(k);
     };
-    kpi(c.runs.length, L.kRuns);
+    kpi(runs.length, L.kRuns);
     kpi(tools.length, L.kToolCalls);
     kpi(failed, L.kFailed, 'bad');
     kpi(toolMs ? dur(toolMs) : '0', L.kToolTime);
     kpi(approvals.length, L.kApprovals, 'warn');
     kpi(esc, L.kEscalations, 'warn');
     ov.append(kpis);
-    box.append(ov);
-    box.append(tokenPanel(c));
+    box.append(ov, locateDshPanel(c, focused));
+    box.append(tokenPanel(focused ? { ...c, runs, tokens: focused.tokens, context: focused.context } : c, !!focused));
 
     const byName = new Map();
     for (const x of tools) {
@@ -1205,6 +1720,7 @@ button.span { width: 100%; text-align: left; }
    * 停在底部的（或从没滚过的运行中回合）跟随最新工具；用户往上翻过就停在原处。
    */
   const scrollState = new Map();
+  const stripScroll = new Map();
   let pendingScroll = [];
   function updateEdges(spans, box) {
     const max = spans.scrollHeight - spans.clientHeight;
@@ -1218,7 +1734,7 @@ button.span { width: 100%; text-align: left; }
     box.lastElementChild.textContent = hiddenBelow ? L.moreBelow(hiddenBelow) : '';
   }
   function restoreScroll() {
-    for (const { spans, box, key, running } of pendingScroll) {
+    for (const { spans, box, key, running, strip } of pendingScroll) {
       const st = scrollState.get(key);
       const max = spans.scrollHeight - spans.clientHeight;
       if (st && !st.atBottom) spans.scrollTop = Math.min(st.top, max);
@@ -1229,6 +1745,10 @@ button.span { width: 100%; text-align: left; }
         scrollState.set(key, { top: spans.scrollTop, atBottom: spans.scrollTop >= m - 4 });
         updateEdges(spans, box);
       }, { passive: true });
+      if (strip) {
+        strip.scrollLeft = stripScroll.get(key) || 0;
+        strip.addEventListener('scroll', () => stripScroll.set(key, strip.scrollLeft), { passive: true });
+      }
     }
     pendingScroll = [];
   }
@@ -1240,6 +1760,7 @@ button.span { width: 100%; text-align: left; }
       updatePause();
       return;
     }
+    resolveTarget();
     const rt = $('rail').scrollTop, mt = $('main').scrollTop, wt = window.scrollY;
     const inspectorTop = document.querySelector('.inspector')?.scrollTop || 0;
     const focusKey = document.activeElement?.dataset.focusKey;
@@ -1265,6 +1786,19 @@ button.span { width: 100%; text-align: left; }
         turn.addEventListener('animationend', () => turn.classList.remove('highlight'), { once: true });
       }
     }
+    if (jumpToStep) {
+      const row = $(jumpToStep);
+      const segment = document.querySelector('.tl-segment.step-target');
+      if (segment) {
+        const strip = segment.parentElement;
+        const left = segment.offsetLeft;
+        const right = left + segment.offsetWidth;
+        if (left < strip.scrollLeft) strip.scrollLeft = left;
+        else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth;
+      }
+      jumpToStep = '';
+      row?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   }
 
   function protectedSelection() {
@@ -1280,7 +1814,7 @@ button.span { width: 100%; text-align: left; }
     render();
   }
   function tickTimes() {
-    if (document.hidden || paused) return;
+    if (snapshotNode || document.hidden || paused) return;
     const time = now();
     const selection = window.getSelection();
     const setTime = (node, value) => {
@@ -1294,6 +1828,7 @@ button.span { width: 100%; text-align: left; }
     }
   }
   function togglePause() {
+    if (snapshotNode) return;
     paused = !paused;
     if (paused) pausedAt = Date.now();
     else { flushPending(); tickTimes(); }
@@ -1340,6 +1875,7 @@ button.span { width: 100%; text-align: left; }
     else if (e.key === 'Escape') { toolFilter = ''; fileFilter = ''; clearSearch(); }
     else if (e.key === 'p' && !e.repeat) togglePause();
     else {
+      if ($('rail').hidden) return;
       const arrow = e.target === document.body || $('rail').contains(e.target);
       const next = e.key === 'j' || (arrow && e.key === 'ArrowDown');
       const prev = e.key === 'k' || (arrow && e.key === 'ArrowUp');
@@ -1348,8 +1884,7 @@ button.span { width: 100%; text-align: left; }
       if (!list.length) return;
       e.preventDefault();
       const i = list.findIndex((c) => c.id === selected);
-      selectConversation(list[Math.max(0, Math.min(list.length - 1, i + (next ? 1 : -1)))].id);
-      render();
+      enterConversation(list[Math.max(0, Math.min(list.length - 1, i + (next ? 1 : -1)))].id);
       const row = $('rail').querySelector('.cv.sel');
       if (row) {
         row.focus({ preventScroll: true });
@@ -1365,6 +1900,7 @@ button.span { width: 100%; text-align: left; }
   window.addEventListener('resize', () => {
     for (const spans of document.querySelectorAll('.spans')) updateEdges(spans, spans.parentElement);
   });
+  window.addEventListener('hashchange', readHash);
   function updateTitle(data) {
     const parts = [];
     if (data?.totals.pending_approvals) parts.push(data.totals.pending_approvals + ' ' + L.titlePending);
@@ -1378,6 +1914,7 @@ button.span { width: 100%; text-align: left; }
   function updateConnection() {
     $('conn').className = 'conn' + (connection === 'live' ? ' on' : '');
     $('conn-txt').textContent = L[connection];
+    $('conn').title = snapshot?.exported_at ? L.exportedAt(snapshot.exported_at) : '';
     $('banner').hidden = connection !== 'reconnecting' && connection !== 'disconnected';
     $('banner-text').textContent = L[connection];
   }
@@ -1406,10 +1943,25 @@ button.span { width: 100%; text-align: left; }
       if (source === es) setConnection(es.readyState === EventSource.CLOSED ? 'disconnected' : 'reconnecting');
     };
   }
-  $('reconnect-btn').addEventListener('click', connect);
   applyLang(lang);
-  connect();
-  setInterval(tickTimes, 5000);
+  if (snapshotNode) {
+    $('pause-btn').hidden = true;
+    view = snapshot;
+    if (snapshot && (snapshot.scope === 'run' || convs().length === 1)) {
+      $('layout').classList.add('snapshot-single');
+      $('rail').hidden = true;
+    }
+    if (snapshot?.scope === 'run') {
+      const c = convs()[0];
+      if (c?.runs[0]) focusedRun = runKey(c.id, c.runs[0].run);
+    }
+    readHash();
+  } else {
+    readHash();
+    $('reconnect-btn').addEventListener('click', connect);
+    connect();
+    setInterval(tickTimes, 5000);
+  }
 })();
 </script>
 </body>

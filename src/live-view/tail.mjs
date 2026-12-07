@@ -23,6 +23,7 @@ export class LiveTail {
     /** file → {offset, rest: Buffer} */
     this.files = new Map();
     this.titles = new Map();
+    this.dshTitles = new Map();
     this.titlesAt = 0;
   }
 
@@ -85,6 +86,7 @@ export class LiveTail {
       if (!present.has(id)) {
         this.state.removeConv(id);
         this.titles.delete(id);
+        this.dshTitles.delete(id);
         changed = true;
       }
     }
@@ -127,14 +129,16 @@ export class LiveTail {
     }
     let changed = false;
     for (const [id, conv] of this.state.convs) {
-      let title = hints.get(id) ?? conv.title_hint ?? null;
-      if (!title && this.readTitle) {
-        try {
-          title = this.readTitle(id) ?? null;
-        } catch {
-          title = null;
-        }
+      let nativeTitle;
+      try {
+        const value = this.readTitle?.(id);
+        if (typeof value === 'string' && value.trim()) nativeTitle = value;
+      } catch { /* keep the last title when reading the projection fails */ }
+      if (nativeTitle && this.dshTitles.get(id) !== nativeTitle) {
+        this.dshTitles.set(id, nativeTitle);
+        changed = true;
       }
+      const title = (hints.get(id) ?? conv.title_hint) || nativeTitle;
       if (title && this.titles.get(id) !== title) {
         this.titles.set(id, title);
         changed = true;
@@ -144,6 +148,6 @@ export class LiveTail {
   }
 
   view(opts = {}) {
-    return this.state.view({ titles: this.titles, ...opts });
+    return this.state.view({ titles: this.titles, dshTitles: this.dshTitles, ...opts });
   }
 }

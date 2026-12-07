@@ -23,7 +23,7 @@ process.env.DSH_MCP_LIVE_DIR = liveDir;
 const { LiveState, LiveTail, splitLines, parseEvent, renderText, relToCwd, writerPid, displayWidth, clipLine, layoutFrame, diffFrame, fmtTokens, cacheHitRate, detectLang, TEXT } = await import(
   '../src/live-view.mjs'
 );
-const { startDashboard } = await import('../src/live-dashboard.mjs');
+const { startDashboard, renderSnapshotHtml } = await import('../src/live-dashboard.mjs');
 
 let passed = 0;
 let failed = 0;
@@ -77,7 +77,9 @@ function httpGet(port, path, { host = `127.0.0.1:${port}`, method = 'GET', sse =
 }
 
 // Exercise the shipped scripts through their UI events, without a browser installation or a socket.
-function dashboardPage(html) {
+const snapshotJson = (html) => /<script id="dsh-snapshot" type="application\/json">([^]*?)<\/script>/.exec(html)?.[1];
+
+function dashboardPage(html, { url, savedSelection } = {}) {
   const handlers = new WeakMap();
   class Element {
     children = [];
@@ -141,7 +143,8 @@ function dashboardPage(html) {
     focus() { doc.activeElement = this; }
     blur() { doc.activeElement = doc.body; }
     select() { this.focus(); }
-    scrollIntoView(opts) { this.scrolled = opts; }
+    scrollIntoView(opts) { this.scrolled = opts; page.scrolls.push(this.id); }
+    click() { if (this.tag === 'a') page.downloads.push({ href: this.href, name: this.download }); }
   }
   const doc = new Element('document');
   doc.documentElement = new Element('html');
@@ -154,27 +157,286 @@ function dashboardPage(html) {
     el.id = id;
     doc.body.append(el);
   }
+  const data = snapshotJson(html);
+  if (data !== undefined) {
+    const el = new Element('script');
+    el.id = 'dsh-snapshot';
+    el.textContent = data;
+    doc.documentElement.append(el);
+  }
   doc.getElementById = id => [...doc.walk()].find(n => n.id === id);
   doc.createElement = tag => new Element(tag);
   doc.createElementNS = (_, tag) => new Element(tag);
   doc.createTextNode = String;
   const page = {
-    doc, sources: [], time: Date.now(), selection: null, copied: [], timers: new Map(),
+    doc, sources: [], time: Date.now(), selection: null, copied: [], timers: new Map(), timeouts: new Map(),
+    scrolls: [], downloads: [], revoked: [], requests: [],
     storage: new Map([['dsh-live-theme', 'dark']]),
   };
+  if (savedSelection) page.storage.set('dsh-live-sel', savedSelection);
   const media = new Element('media');
+  const window = new Element('window');
+  Object.assign(window, { getSelection: () => page.selection, scrollTo() {} });
+  const location = url ? new URL(url) : { search: '?t=test&lang=en' };
   const scope = {
-    document: doc, URLSearchParams, location: { search: '?t=test&lang=en' },
+    document: doc, URLSearchParams, location,
+    history: url && { replaceState: (_state, _title, value) => { location.href = value; } },
     navigator: { clipboard: { writeText: async v => page.copied.push(v) } },
-    window: { getSelection: () => page.selection, scrollTo() {}, addEventListener() {} },
+    window,
+    URL: { createObjectURL: () => 'blob:test', revokeObjectURL: value => page.revoked.push(value) },
+    fetch: async path => {
+      page.requests.push(path);
+      return {
+        ok: true, headers: new Headers({ 'Content-Disposition': 'attachment; filename="dsh-timeline-run.html"' }),
+        blob: async () => new Blob(['fixture'], { type: 'text/html' }),
+      };
+    },
     localStorage: { getItem: k => page.storage.get(k), setItem: (k, v) => page.storage.set(k, v) },
     CSS: { escape: String }, matchMedia: () => media,
     Date: class extends Date { static now() { return page.time; } },
     EventSource: class { static CLOSED = 2; constructor(url) { this.url = url; page.sources.push(this); } close() { this.closed = true; } },
-    setInterval: (fn, ms) => page.timers.set(ms, fn), setTimeout() {},
+    setInterval: (fn, ms) => page.timers.set(ms, fn), setTimeout: (fn, ms) => page.timeouts.set(ms, fn),
   };
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInNewContext(script, scope);
   return Object.assign(page, { scope, id: doc.getElementById, find: k => [...doc.walk()].find(n => n.dataset.focusKey === k) });
+}
+
+async function exerciseTimeline(html) {
+  const conv = 'timeline + 会话';
+  const run = 'old/run';
+  const key = encodeURIComponent(conv) + '/' + encodeURIComponent(run);
+  const otherKey = encodeURIComponent(conv) + '/latest';
+  const baseUrl = 'http://localhost:8888/?t=test&lang=en';
+  const hash = (id, runId, step, task) => '#' + new URLSearchParams({
+    conv: id, ...(runId ? { run: runId } : {}), ...(step ? { step } : {}), ...(task ? { view: 'task' } : {}),
+  });
+  const page = dashboardPage(html, { url: baseUrl + hash(conv, run, 2, true), savedSelection: 'elsewhere' });
+  const { doc, id, find, scope } = page;
+  const click = k => find(k).fire('click');
+  const changeHash = value => {
+    scope.location.hash = value;
+    return scope.window.fire('hashchange');
+  };
+  const step = (n, k = key) => id('step/' + k + '/' + n);
+  const send = () => page.sources[0].onmessage({ data: JSON.stringify(state.view({ alive: () => true })) });
+  const state = new LiveState();
+  const event = (type, fields) => state.apply(ev(conv, type, { run, ...fields }));
+  state.apply(ev('elsewhere', 'conv.open', { title_hint: 'Elsewhere' }));
+  event('run.start', { cwd: '/work', prompt_preview: 'first run' });
+  event('tool', { tool_call_id: 't', name: 'read', input_preview: '/work/file.txt', status: 'failed', elapsed_ms: 9000 });
+  event('interject', { mode: 'queue', text_preview: 'note preview', pending_run: 'latest' });
+  event('interrupt', { mode: 'interrupt', text_preview: 'stop preview' });
+  event('run.end', { status: 'error' });
+  event('run.start', { run: 'latest' });
+  event('approval', { run: 'latest', approval_id: 'a', mode: 'ask' });
+  event('tool', { run: 'latest', tool_call_id: 't', name: 'exec', status: 'pending' });
+  delete state.convs.get(conv).runs[0].items[0].step;
+  send();
+  const target = (n, k = key) => {
+    const row = step(n, k);
+    assert.ok(row.classList.contains('step-target'));
+    assert.equal(row.attrs['aria-expanded'], 'true');
+    assert.ok(row.nextElementSibling.classList.contains('span-detail'));
+    assert.ok(find('segment/step/' + k + '/' + n).classList.contains('step-target'));
+    return row;
+  };
+  assert.equal(page.storage.get('dsh-live-sel'), conv);
+  assert.equal(doc.querySelectorAll('.turn').length, 1);
+  assert.ok(doc.querySelector('.task-view'));
+  assert.equal(step(1).querySelector('.step-no').textContent, '#1');
+  assert.equal(step(1).dataset.step, '1');
+  const note = target(2);
+  assert.equal(note.scrolled.behavior, 'smooth');
+  assert.equal(note.tag, 'button');
+  assert.ok(note.nextElementSibling.textContent.includes('Queued runlatest'));
+  assert.equal(note.nextElementSibling.querySelector('pre').textContent, 'note preview');
+  assert.equal(doc.querySelector('.tl-head').textContent, '#1–#3 · 3 stepsAt step #2');
+  const segments = doc.querySelector('.tl-strip').elements;
+  assert.deepEqual(segments.map(n => n.dataset.step), ['1', '2', '3']);
+  assert.equal(segments[0].attrs['aria-label'], '#1 · read · 9.0s');
+  assert.ok(Number(segments[0].style.flexGrow) > Number(segments[1].style.flexGrow));
+  assert.ok(segments[0].classList.contains('fail') && segments[1].classList.contains('note') && segments[2].classList.contains('stop'));
+  event('conv.open', { title_hint: 'New title' });
+  send();
+  target(2);
+  assert.deepEqual(page.scrolls, [note.id], 'live frames do not repeat the navigation scroll');
+  await click('segment/step/' + key + '/3');
+  const stop = target(3);
+  assert.equal(stop.parentElement, step(1).parentElement);
+  assert.equal(stop.tag, 'button');
+  assert.equal(stop.nextElementSibling.querySelector('pre').textContent, 'stop preview');
+  assert.equal(scope.location.hash, hash(conv, run, 3, true));
+  await click(stop.id + '/link');
+  assert.equal(page.copied.at(-1), baseUrl + hash(conv, run, 3, true));
+  await click('export/' + key);
+  assert.equal(id('live-announce').textContent, 'HTML snapshot downloaded');
+  const [requested] = page.requests;
+  assert.equal(requested.split('?')[0], '/export');
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(requested.split('?')[1])), {
+    t: 'test', conv, run, lang: 'en', step: '3',
+  });
+  assert.deepEqual(page.downloads, [{ href: 'blob:test', name: 'dsh-timeline-run.html' }]);
+  page.timeouts.get(1000)();
+  assert.deepEqual(page.revoked, ['blob:test']);
+  await click('all-runs');
+  assert.equal(scope.location.hash, hash(conv));
+  assert.equal(doc.querySelectorAll('.turn').length, 2);
+  assert.equal(doc.querySelector('.task-view'), undefined);
+  await click('timeline/' + key);
+  assert.equal(scope.location.hash, hash(conv, run, null, true));
+  await click('timeline/' + key);
+  assert.equal(doc.querySelectorAll('.turn').length, 2);
+  await click('link/' + key);
+  assert.equal(page.copied.at(-1), baseUrl + hash(conv, run, null, true));
+  assert.ok(doc.querySelector('.task-view'));
+
+  await click('all-runs');
+  await click('expand-all');
+  await click('issues');
+  await click('tool/read');
+  await click('file/file.txt');
+  await changeHash(hash(conv, run, 1));
+  target(1);
+  assert.ok(find('clear/tool') && find('clear/file'), 'matching filters are kept');
+  assert.equal(find('issues').attrs['aria-pressed'], 'true');
+  assert.equal(find('toggle/' + key).attrs['aria-expanded'], 'true');
+  await changeHash(hash(conv, 'latest', 2));
+  target(2, otherKey);
+  assert.equal(find('clear/tool'), undefined);
+  assert.equal(find('clear/file'), undefined);
+  assert.equal(find('issues').attrs['aria-pressed'], 'false');
+  await click('stat/queued');
+  id('q').value = 'hidden from search';
+  await id('q').fire('input');
+  await changeHash(hash(conv, 'latest', 3));
+  assert.equal(id('q').value, '');
+  assert.equal(find('stat/all').attrs['aria-pressed'], 'true');
+  assert.equal(step(3, otherKey), undefined);
+  const before = page.scrolls.length;
+  event('interrupt', { run: 'latest' });
+  send();
+  target(3, otherKey);
+  assert.equal(page.scrolls.length, before + 1);
+  await changeHash('#step=1');
+  assert.ok(target(1, otherKey));
+  await changeHash('#step=2');
+  assert.ok(target(2, otherKey));
+
+  // Dense run (>40 steps): buckets into 40 segments with severity surfacing, hotspot chips, and #step jump
+  const denseRun = 'dense-run';
+  const denseKey = encodeURIComponent(conv) + '/' + denseRun;
+  event('run.start', { run: denseRun });
+  for (let i = 1; i <= 120; i++) {
+    if (i === 67) event('tool', { run: denseRun, tool_call_id: 'd-' + i, name: 'pwsh', status: 'failed', elapsed_ms: 8000 });
+    else if (i === 102) event('approval', { run: denseRun, approval_id: 'ap-' + i, mode: 'ask', command_preview: 'npm test' });
+    else event('tool', { run: denseRun, tool_call_id: 'd-' + i, name: 'read', status: 'completed', elapsed_ms: 20 });
+  }
+  event('run.end', { run: denseRun, status: 'done' });
+  send();
+  await changeHash(hash(conv, denseRun, null, true));
+  const denseStrip = doc.querySelector('.tl-strip');
+  assert.ok(denseStrip.classList.contains('dense'));
+  assert.equal(denseStrip.elements.length, 40);
+  const failBucket = denseStrip.elements.find(n => n.classList.contains('fail'));
+  assert.ok(failBucket && failBucket.dataset.step === '67');
+  await failBucket.fire('click');
+  assert.ok(step(67, denseKey).classList.contains('step-target'));
+  assert.ok(find('mark/step/' + denseKey + '/67'));
+  const jumpInput = find('jump/' + denseKey);
+  jumpInput.value = '#102';
+  await jumpInput.fire('input');
+  await jumpInput.fire('keydown', jumpInput, { key: 'Enter' });
+  assert.ok(step(102, denseKey).classList.contains('step-target'));
+  await find('mark/step/' + denseKey + '/67').fire('click');
+  assert.ok(step(67, denseKey).classList.contains('step-target'));
+}
+
+async function exerciseDshLocator(html) {
+  const conv = 'locate-conv';
+  const odd = "custom ' id";
+  const page = dashboardPage(html, { savedSelection: conv });
+  const { doc, id, find, scope } = page;
+  const state = new LiveState();
+  const send = (alive = true) => page.sources[0].onmessage({ data: JSON.stringify(state.view({
+    alive: () => alive, dshTitles: new Map([[conv, 'Native <DSH> title']]),
+  })) });
+  const add = (type, fields) => state.apply(ev(conv, type, fields));
+  const click = (key) => find(key).fire('click');
+  const copy = async (key, value) => {
+    assert.ok(find(key).classList.contains('small-btn'));
+    await click(key);
+    assert.equal(page.copied.at(-1), value);
+    assert.match(id('live-announce').textContent, /Copied/);
+  };
+  const panel = () => doc.querySelector('.dsh-locate');
+  const lock = () => panel().querySelector('.dsh-lock');
+  const old = 'old';
+  const active = 'active';
+  const input = 'D:/work/project/src/check.mjs… · extra';
+  const longPrompt = 'Check the running session ' + 'x'.repeat(90) + '…';
+  add('conv.open', { title_hint: 'Caller hint', cwd: 'D:/work/project/' });
+  add('run.start', { run: old, turn: 14, prompt_preview: '  Repair broken test  …  ' });
+  add('tool', { run: old, tool_call_id: 'bad', name: 'read', input_preview: input, status: 'failed' });
+  add('run.end', { run: old, status: 'error' });
+  add('run.start', { run: active, turn: 15, prompt_preview: longPrompt });
+  add('run.queued', { run: 'queued' });
+  state.apply(ev(odd, 'conv.open', { title_hint: 'Fallback example' }));
+  send();
+  assert.equal(panel().querySelector('h3').textContent, 'Locate in DSH');
+  assert.equal(panel().parentElement.elements[0].querySelector('h3').textContent, 'Overview');
+  assert.equal(panel().parentElement.elements[1], panel());
+  assert.match(panel().textContent, /Workspaceproject/);
+  assert.match(panel().textContent, /Native <DSH> title/);
+  assert.match(panel().querySelector('.dsh-title-note').textContent, /sidebar/);
+  assert.equal(lock().querySelector('.tag').textContent, 'GUI opens read-only');
+  assert.match(lock().textContent, /MCP holds the write lock/);
+  await copy('dsh-title/' + conv, 'Native <DSH> title');
+  await copy('dsh-search/' + conv, longPrompt.slice(0, 80));
+  await copy('dsh-cli/' + conv, 'dsh tui --resume locate-conv');
+
+  await click('timeline/' + conv + '/queued');
+  await copy('dsh-search/' + conv, longPrompt.slice(0, 80));
+  await click('all-runs');
+  await click('timeline/' + conv + '/' + old);
+  await copy('dsh-search/' + conv, 'Repair broken test');
+  const step = 'step/' + conv + '/' + old + '/1';
+  await click(step);
+  const drawer = id(step).nextElementSibling;
+  assert.match(drawer.querySelector('.metadata').textContent, /DSH TrajectoryTurn 14/);
+  assert.equal(find(step + '/filter').textContent, 'Copy filter');
+  await copy(step + '/filter', 'src/check.mjs');
+  assert.equal(drawer.querySelector('.copy'), find(step + '/input_preview'));
+  await drawer.querySelector('.copy').fire('click');
+  assert.equal(page.copied.at(-1), input);
+  await click('all-runs');
+
+  id('q').value = 'native <dsh> title';
+  await id('q').fire('input');
+  assert.equal(doc.querySelectorAll('.cv').length, 1);
+  assert.equal(doc.querySelector('h1').textContent, 'Caller hint');
+  await id('clear-q').fire('click');
+  await click('conv/' + odd);
+  assert.match(panel().textContent, /Dashboard title \(DSH title unavailable\)Fallback example/);
+  assert.equal(panel().querySelector('.dsh-title-note'), undefined);
+  await copy('dsh-cli/' + odd, "dsh tui --resume 'custom '\\'' id'");
+  scope.navigator.platform = 'Win32';
+  await click('conv/' + conv);
+  await click('conv/' + odd);
+  await copy('dsh-cli/' + odd, "dsh tui --resume 'custom '' id'");
+  await click('conv/' + conv);
+
+  add('run.end', { run: active, status: 'done' });
+  send();
+  assert.equal(lock().querySelector('.tag').textContent, 'GUI opens read-only', 'queued work keeps the read-only status');
+  add('run.end', { run: 'queued', status: 'cancelled' });
+  send();
+  assert.match(lock().textContent, /while MCP still holds the lock.*Idle eviction releases it/);
+  send(false);
+  assert.match(lock().textContent, /until DSH restarts.*exit TUI to release the lock/);
+  assert.ok(lock().querySelector('.tag').classList.contains('warn'));
+  add('conv.close');
+  send();
+  assert.equal(lock().querySelector('.tag').textContent, 'GUI may claim the lock');
 }
 
 async function exerciseDashboard(html) {
@@ -415,6 +677,30 @@ try {
       const runs = state.convs.get('c').runs;
       return runs.length === 1 && runs[0].run === 'valid';
     });
+    check('step numbers survive tool updates, approval decisions and item eviction', () => {
+      const state = new LiveState();
+      const add = (type, fields) => state.apply(ev('steps', type, { run: 'target', ...fields }));
+      const current = () => state.view({ alive: () => true }).groups[0].conversations[0].runs[0];
+      add('run.start');
+      assert.equal(current().step_count, 0);
+      add('tool', { tool_call_id: 'old', status: 'pending' });
+      add('tool', { tool_call_id: 'old', status: 'completed' });
+      add('approval', { approval_id: 'a', mode: 'ask' });
+      add('approval.decided', { approval_id: 'a', decision: 'allow' });
+      assert.deepEqual(current().items.map(it => it.step), [1, 2]);
+      assert.equal(current().items[1].decided.decision, 'allow');
+      for (let i = 0; i < 298; i++) add('interrupt');
+      add('tool', { tool_call_id: 'retained', status: 'in_progress' });
+      add('tool', { tool_call_id: 'retained', status: 'completed' });
+      const r = current();
+      assert.equal(r.step_count, 301);
+      assert.equal(r.items.length, 300);
+      assert.equal(r.items[0].step, 2);
+      assert.equal(r.items.at(-1).step, 301);
+      assert.equal(r.items.at(-1).status, 'completed');
+      r.items[0].step = 999;
+      assert.equal(current().items[0].step, 2, 'view items are cloned');
+    });
   }
 
   console.log('\n[3] 增量 tail：半行、滚动、删除');
@@ -525,11 +811,38 @@ try {
     appendFileSync(join(tdir, 'c-u', 'events.jsonl'), line(ev('c-u', 'run.start', { run: 'r' })));
     const stateFile = join(root, 'hint-registry.json');
     writeFileSync(stateFile, JSON.stringify({ conversations: [{ id: 'c-t', cwd: root, titleHint: '' }] }));
-    const tt = new LiveTail(tdir, { stateFile, readTitle: () => '在当前目录做一个简易的、可' });
+    let nativeTitle = '在当前目录做一个简易的、可';
+    const tt = new LiveTail(tdir, { stateFile, readTitle: () => nativeTitle });
     tt.poll();
     const byId = Object.fromEntries(tt.view({ alive: () => true }).groups.flatMap((g) => g.conversations).map((c) => [c.id, c.title]));
     check('有 title_hint 时用它，不用 DSH 截断标题', () => byId['c-t'] === '简易交互式单页 HTML');
     check('没有 title_hint 时退回 DSH 原生标题', () => byId['c-u'] === '在当前目录做一个简易的、可');
+    check('native DSH title refreshes independently of registry and event hints, and is cleared on deletion', () => {
+      const conversation = () => tt.view().groups.flatMap(g => g.conversations).find(c => c.id === 'c-t');
+      const refresh = () => { tt.titlesAt = 0; return tt.poll(); };
+      assert.equal(conversation().dsh_title, nativeTitle);
+      writeFileSync(stateFile, JSON.stringify({ conversations: [{ id: 'c-t', cwd: root, titleHint: 'Registry hint' }] }));
+      assert.equal(refresh(), true);
+      assert.equal(conversation().id, 'c-t');
+      assert.equal(conversation().title, 'Registry hint');
+      assert.equal(refresh(), false);
+
+      // Remove the conversation that falls back to the native title so the next change only affects dsh_title.
+      rmSync(join(tdir, 'c-u'), { recursive: true });
+      assert.equal(refresh(), true);
+      nativeTitle = 'Updated native title';
+      assert.equal(tt.poll(), false, 'projection reads respect the title refresh interval');
+      assert.equal(refresh(), true);
+      assert.equal(conversation().title, 'Registry hint');
+      assert.equal(conversation().dsh_title, nativeTitle);
+      assert.equal(refresh(), false);
+      nativeTitle = '  ';
+      assert.equal(refresh(), false, 'an empty projection read preserves the last known title');
+      rmSync(join(tdir, 'c-t'), { recursive: true });
+      assert.equal(tt.poll(), true);
+      assert.equal(tt.dshTitles.has('c-t'), false);
+      assert.equal(conversation(), undefined);
+    });
   }
 
   console.log('\n[4c] 界面语言');
@@ -666,6 +979,14 @@ try {
       check('CSP permits exactly the hashes of the shipped inline scripts', () => scripts.length > 0 && csp === 'script-src ' + scripts.map(body =>
         "'sha256-" + createHash('sha256').update(body).digest('base64') + "'").join(' '));
       await check('shipped UI handles streamed updates, selection, drawers, filters, copy, shortcuts, theme and reconnect', () => exerciseDashboard(okPage.body));
+      await check('timeline links focus runs, reveal numbered steps once, clear blocking filters and export via a blob', () => exerciseTimeline(okPage.body));
+      await check('Locate in DSH copies sidebar and trajectory clues and describes the live lock state', () => exerciseDshLocator(okPage.body));
+      check('dashboard English and Chinese translation keys match', () => {
+        const table = /^  const I18N = ({[\s\S]*?^  });$/m.exec(okPage.body)?.[1];
+        assert.ok(table);
+        const { zh, en } = runInNewContext('(' + table + ')');
+        assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort());
+      });
       tick();
       check('idle dashboard does not poll', () => polls.mock.callCount() === 0);
       const noTok = await httpGet(p, '/');
@@ -748,6 +1069,135 @@ try {
         const freed = await httpGet(p, '/events?t=test-token-123', { sse: true });
         check('a stalled stream is dropped and frees a slot', () => freed.status === 200);
       } finally { for (const stream of streams) stream.destroy(); }
+      console.log('\n[7] dashboard snapshot export');
+      const exportUrl = (params, token = dash.token) => '/export?' + new URLSearchParams({ t: token, ...params });
+      const conv = 'export-conv';
+      const run = 'run/"中文\r\n' + 'x'.repeat(100);
+      const other = 'private-sibling-run';
+      const writer = '123456789:unique-writer';
+      const xss = '</script><script>throw "snapshot breakout"</script>&\u2028\u2029';
+      const example = 'fixture ' + xss + ' ' + dash.url;
+      const add = (type, fields) => ev(conv, type, { run, w: writer, ...fields });
+      writeEvents(conv, [
+        add('run.start', { client: 'export-client' }),
+        add('tool', { tool_call_id: 'tool', status: 'completed', input_preview: example, reasoning: 'private-thinking' }),
+        add('interject', { mode: 'queue', pending_run: other, text_preview: 'second step' }),
+        add('usage', { tokens: { input: 7 }, session_tokens: { input: 70 }, context: { used: 77, window: 200 } }),
+        add('run.end', { status: 'done' }),
+        add('run.start', { run: other, prompt_preview: 'private-sibling-prompt' }),
+        add('approval', { run: other, approval_id: 'p', mode: 'ask', escalation: 'write' }),
+        add('usage', { run: other, tokens: { input: 63 }, session_tokens: { input: 70 }, context: { used: 190, window: 200 } }),
+        add('run.queued', { run: 'other-queued' }),
+      ]);
+      await check('export enforces token, Host, method and required scope', async () => {
+        const results = await Promise.all([
+          httpGet(p, exportUrl({ conv }, 'wrong')),
+          httpGet(p, exportUrl({ conv }), { host: 'untrusted.example' }),
+          httpGet(p, exportUrl({ conv }), { method: 'POST' }),
+          httpGet(p, exportUrl({})),
+          httpGet(p, exportUrl({ conv: ' ' })),
+          httpGet(p, exportUrl({ conv, run: '' })),
+          httpGet(p, exportUrl({ conv: 'not-found' })),
+          httpGet(p, exportUrl({ conv, run: 'r-sse' })),
+        ]);
+        assert.deepEqual(results.map(result => result.status), [403, 421, 405, 400, 400, 400, 404, 404]);
+      });
+      const single = await httpGet(p, exportUrl({ conv, run, step: 2, lang: 'en' }));
+      await check('single-run HTML isolates data, strips credentials and process metadata, and safely embeds JSON', async () => {
+        assert.equal(single.status, 200);
+        assert.equal(single.headers['content-type'], 'text/html; charset=utf-8');
+        assert.match(single.headers['content-disposition'], /^attachment; filename="dsh-timeline-[A-Za-z0-9._-]{1,80}\.html"$/);
+        assert.ok(single.headers['content-security-policy'].includes("connect-src 'none'"));
+        assert.equal(single.headers['content-security-policy'].split('; ').find(d => d.startsWith('script-src')), csp);
+        assert.ok(single.body.includes(csp + "; style-src 'unsafe-inline'; connect-src 'none'"));
+        for (const value of [dash.token, '123456789', other, 'other-queued', 'private-sibling-prompt', 'private-thinking', 'r-sse', xss]) {
+          assert.ok(!single.body.includes(value), value);
+        }
+        const json = snapshotJson(single.body);
+        assert.ok(!/[<>&\u2028\u2029]/.test(json));
+        for (const escaped of ['\\u003c', '\\u003e', '\\u0026', '\\u2028', '\\u2029']) assert.ok(json.includes(escaped));
+        const data = JSON.parse(json);
+        assert.equal(data.scope, 'run');
+        assert.equal(data.lang, 'en');
+        assert.deepEqual(data.target, { conv, run, step: 2 });
+        assert.deepEqual(data.totals, {
+          conversations: 1, running: 0, queued: 0, pending_approvals: 0, escalations: 0,
+          tokens: { input: 7, output: 0, cache_read: 0, cache_write: 0 },
+        });
+        assert.equal(data.groups.length, 1);
+        const [g] = data.groups;
+        assert.equal(g.pid, null);
+        assert.equal(g.alive, false);
+        assert.equal(g.conversations.length, 1);
+        const [c] = g.conversations;
+        assert.equal(c.writer, null);
+        assert.equal(c.writer_alive, false);
+        assert.equal(c.context.used, 77);
+        assert.deepEqual(c.runs.map(r => r.run), [run]);
+        assert.equal(c.runs[0].writer, null);
+        assert.match(c.runs[0].items[0].input_preview, /snapshot breakout/);
+        assert.ok(c.runs[0].items[0].input_preview.includes(xss));
+        assert.equal(c.runs[0].items[1].pending_run, null);
+        assert.equal(snapshotJson(okPage.body), undefined);
+        const original = okPage.body.replace('</head>', '<script type="application/json">{}</script></head>');
+        const rendered = renderSnapshotHtml(original, data);
+        assert.ok(rendered.includes(csp + "; style-src 'unsafe-inline'; connect-src 'none'"));
+      });
+      await check('conversation export contains only its runs and ignores invalid or absent step references', async () => {
+        const result = await httpGet(p, exportUrl({ conv, step: '1e2', lang: 'zh' }));
+        assert.equal(result.status, 200);
+        const data = JSON.parse(snapshotJson(result.body));
+        assert.equal(data.scope, 'conversation');
+        assert.deepEqual(data.target, { conv });
+        assert.deepEqual(data.groups.flatMap(g => g.conversations.map(c => c.id)), [conv]);
+        assert.deepEqual(data.groups[0].conversations[0].runs.map(r => r.run), [run, other, 'other-queued']);
+        assert.equal(data.totals.running, 1);
+        assert.equal(data.totals.queued, 1);
+        assert.equal(data.totals.pending_approvals, 1);
+        assert.equal(data.totals.escalations, 1);
+        assert.equal(data.totals.tokens.input, 70);
+        const page = dashboardPage(result.body, { url: 'file:///conversation.html' });
+        assert.equal(page.id('conn-txt').textContent, '静态快照');
+        assert.equal(page.doc.querySelectorAll('.turn').length, 3);
+        assert.equal(page.id('rail').hidden, true);
+        assert.equal(page.sources.length, 0);
+        const absent = await httpGet(p, exportUrl({ conv, run, step: 999 }));
+        assert.deepEqual(JSON.parse(snapshotJson(absent.body)).target, { conv, run });
+      });
+      await check('downloaded single-task HTML works offline with shorthand links and an embedded fallback', async () => {
+        const url = 'file:///timeline.html';
+        const page = dashboardPage(single.body, { url: url + '#step=1' });
+        const { doc, id, scope, find } = page;
+        const key = 'step/' + encodeURIComponent(conv) + '/' + encodeURIComponent(run) + '/';
+        assert.equal(page.sources.length, 0);
+        assert.equal(page.timers.size, 0);
+        assert.equal(id('conn-txt').textContent, 'snapshot');
+        assert.match(id('conn').title, /^Exported /);
+        assert.equal(id('pause-btn').hidden, true);
+        assert.equal(id('banner').hidden, true);
+        assert.ok(id('layout').classList.contains('snapshot-single') && id('rail').hidden);
+        assert.ok(doc.querySelector('.task-view') && doc.querySelectorAll('.turn').length === 1);
+        assert.ok(doc.querySelector('.dsh-locate'));
+        assert.equal(doc.querySelector('.dsh-lock'), undefined, 'a snapshot cannot report current lock ownership');
+        assert.ok(!id('main').textContent.includes(' · pid '));
+        assert.ok(!doc.querySelectorAll('button').some(b => b.textContent === 'Export'));
+        assert.ok(id(key + '1').classList.contains('step-target'));
+        assert.ok(id(key + '1').nextElementSibling.querySelector('pre').textContent.includes(xss));
+        assert.equal(doc.querySelectorAll('script').length, 1);
+        scope.location.hash = '#step=2';
+        await scope.window.fire('hashchange');
+        assert.ok(id(key + '2').classList.contains('step-target'));
+        await find(key + '2/link').fire('click');
+        assert.equal(page.copied.at(-1), url + '#step=2');
+        await find('link/' + encodeURIComponent(conv) + '/' + encodeURIComponent(run)).fire('click');
+        assert.equal(page.copied.at(-1), url);
+        assert.ok(id(key + '2').classList.contains('step-target'));
+        scope.location.hash = '#step=999';
+        await scope.window.fire('hashchange');
+        assert.match(doc.querySelector('.timeline-notice').textContent, /#999/);
+        assert.ok(dashboardPage(single.body, { url }).id(key + '2').classList.contains('step-target'));
+        assert.deepEqual(page.requests, []);
+      });
     } finally {
       await dash.close();
     }

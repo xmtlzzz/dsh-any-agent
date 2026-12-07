@@ -24,16 +24,81 @@ const KEEPALIVE_MS = 15000;
 const MAX_SSE_CLIENTS = 32;
 const MAX_PENDING_BYTES = 2 * 1024 * 1024;
 
-function securityHeaders(page) {
-  const hashes = Array.from(page.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi),
-    ([, body]) => "'sha256-" + createHash('sha256').update(body).digest('base64') + "'");
+function contentSecurityPolicy(page, standalone) {
+  const hashes = [];
+  for (const [, attrs, body] of page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    const type = /\s+type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+    const mime = (type?.[1] ?? type?.[2] ?? type?.[3] ?? '').trim().toLowerCase();
+    if (mime && mime !== 'module' && !/^(?:text|application)\/(?:x-)?(?:java|ecma)script$/.test(mime)) continue;
+    hashes.push("'sha256-" + createHash('sha256').update(body).digest('base64') + "'");
+  }
+  return "default-src 'none'; script-src " + (hashes.join(' ') || "'none'") +
+    "; style-src 'unsafe-inline'; connect-src " + (standalone ? "'none'" : "'self'") +
+    "; img-src 'self' data:; base-uri 'none'; form-action 'none';";
+}
+
+function securityHeaders(page, standalone = false) {
   return {
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'X-Frame-Options': 'DENY',
-    'Content-Security-Policy':
-      `default-src 'none'; script-src ${hashes.join(' ') || "'none'"}; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    'Content-Security-Policy': contentSecurityPolicy(page, standalone) + " frame-ancestors 'none'",
+  };
+}
+
+/** Embed data and an offline CSP without changing the executable scripts. */
+export function renderSnapshotHtml(page, snapshot) {
+  const normalized = page.replace(/\r\n?/g, '\n');
+  const safeJson = JSON.stringify(snapshot).replace(/[<>&\u2028\u2029]/g, (c) =>
+    '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  const data = '<script id="dsh-snapshot" type="application/json">' + safeJson + '</script>\n';
+  const csp = '<meta http-equiv="Content-Security-Policy" content="' + contentSecurityPolicy(normalized, true) + '">';
+  return normalized.replace(/<head>/i, (head) => head + '\n' + csp)
+    .replace(/<\/head>/i, (head) => data + head);
+}
+
+/** @param {ReturnType<import('./live-view/state.mjs').LiveState['view']>} view */
+function selectSnapshot(view, convId, runId, stepParam, lang) {
+  const conv = view.groups.flatMap((g) => g.conversations).find((c) => c.id === convId);
+  if (!conv) return null;
+  const run = runId === null ? null : conv.runs.find((r) => r.run === runId);
+  if (runId !== null && !run) return null;
+  const runs = (run ? [run] : conv.runs).map((r) => ({
+    ...r,
+    writer: null,
+    items: run ? r.items.map((item) => item.pending_run && item.pending_run !== run.run
+      ? { ...item, pending_run: null } : item) : r.items,
+  }));
+  const c = { ...conv, writer: null, writer_alive: false, runs };
+  if (run) {
+    c.client = run.client ?? c.client;
+    c.last_ts = run.ended_at ?? run.started_at ?? run.queued_at;
+    c.state = run.status === 'running' || run.status === 'queued' ? run.status : 'idle';
+    c.tokens = run.tokens;
+    c.context = run.context;
+  }
+  const stepRun = run ?? runs.at(-1);
+  const step = /^[0-9]+$/.test(stepParam ?? '') ? Number(stepParam) : 0;
+  return {
+    scope: run ? 'run' : 'conversation',
+    exported_at: new Date().toISOString(),
+    lang: lang === 'zh' || lang === 'en' ? lang : undefined,
+    target: {
+      conv: c.id,
+      ...(run ? { run: run.run } : {}),
+      ...(step > 0 && Number.isSafeInteger(step) && stepRun?.items.some((it) => it.step === step)
+        ? { run: stepRun.run, step } : {}),
+    },
+    totals: {
+      conversations: 1,
+      running: Number(c.state === 'running'),
+      queued: runs.filter((r) => r.status === 'queued').length,
+      pending_approvals: runs.reduce((n, r) => n + r.pending_approvals, 0),
+      escalations: runs.reduce((n, r) => n + r.escalations, 0),
+      tokens: c.tokens,
+    },
+    groups: [{ client: c.client, pid: null, alive: false, conversations: [c] }],
   };
 }
 
@@ -56,8 +121,10 @@ function tokenOk(given, token) {
 export async function startDashboard({ tail, port = 0, pollMs = 500, token = randomBytes(18).toString('base64url'), html } = {}) {
   const page = (html ?? readFileSync(HTML_FILE, 'utf8')).replace(/\r\n?/g, '\n');
   const headers = securityHeaders(page);
+  const exportHeaders = securityHeaders(page, true);
   const clients = new Set();
   let snapshot = '';
+  let publishedView;
   let snapshotTime;
 
   const send = (res, frame) => {
@@ -86,6 +153,7 @@ export async function startDashboard({ tail, port = 0, pollMs = 500, token = ran
     const next = JSON.stringify({ ...latest, generated_at: snapshotTime ?? latest.generated_at });
     if (next === snapshot) return;
     snapshotTime = latest.generated_at;
+    publishedView = latest;
     snapshot = JSON.stringify(latest);
     for (const res of clients) send(res, `data: ${snapshot}\n\n`);
   };
@@ -134,6 +202,34 @@ export async function startDashboard({ tail, port = 0, pollMs = 500, token = ran
       refresh(true);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
       res.end(snapshot);
+      return;
+    }
+    if (url.pathname === '/export') {
+      const params = url.searchParams;
+      const conv = params.get('conv');
+      const run = params.get('run');
+      if (!conv?.trim() || (run !== null && !run.trim())) {
+        res.writeHead(400, exportHeaders);
+        res.end('conv is required and run must be non-empty when supplied');
+        return;
+      }
+      refresh(true);
+      const selected = selectSnapshot(publishedView, conv, run, params.get('step'), params.get('lang'));
+      if (!selected) {
+        res.writeHead(404, exportHeaders);
+        res.end('conversation or run not found');
+        return;
+      }
+      // A user may have pasted their dashboard URL into a preview.
+      const redact = (value) => token ? value.replaceAll(token, '[redacted]') : value;
+      const data = JSON.parse(JSON.stringify(selected, (_, value) => typeof value === 'string' ? redact(value) : value));
+      const name = redact(run ?? conv).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80);
+      res.writeHead(200, {
+        ...exportHeaders,
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="dsh-timeline-' + name + '.html"',
+      });
+      res.end(renderSnapshotHtml(page, data));
       return;
     }
     if (url.pathname === '/events') {

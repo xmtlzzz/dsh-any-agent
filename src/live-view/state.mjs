@@ -86,6 +86,7 @@ function newRun(id) {
     writer: null,
     tokens: null,
     context: null,
+    step_count: 0,
     items: [],
   };
 }
@@ -164,6 +165,8 @@ export class LiveState {
   }
 
   #push(run, item) {
+    run.step_count += 1;
+    item.step = run.step_count;
     run.items.push(item);
     if (run.items.length > MAX_ITEMS_PER_RUN) run.items.shift();
   }
@@ -286,14 +289,10 @@ export class LiveState {
         }
         break;
       }
-      case 'interject': {
-        const r = this.#run(c, ev.run, { create: false });
-        if (r) this.#push(r, { kind: 'interject', at: ev.ts, mode: ev.mode ?? null, text_preview: ev.text_preview ?? null, pending_run: ev.pending_run ?? null });
-        break;
-      }
+      case 'interject':
       case 'interrupt': {
         const r = this.#run(c, ev.run, { create: false });
-        if (r) this.#push(r, { kind: 'interrupt', at: ev.ts });
+        if (r) this.#push(r, { kind: ev.type, at: ev.ts, mode: ev.mode ?? null, text_preview: ev.text_preview ?? null, pending_run: ev.pending_run ?? null });
         break;
       }
       default:
@@ -305,7 +304,7 @@ export class LiveState {
     this.convs.delete(id);
   }
 
-  view({ alive = pidAlive, titles = new Map() } = {}) {
+  view({ alive = pidAlive, titles = new Map(), dshTitles = new Map() } = {}) {
     const aliveCache = new Map();
     const isAlive = (w) => {
       const pid = writerPid(w);
@@ -339,6 +338,7 @@ export class LiveState {
       return {
         id: c.id,
         title: titles.get(c.id) ?? c.title ?? c.title_hint ?? null,
+        dsh_title: dshTitles.get(c.id) ?? null,
         cwd: c.cwd,
         client: c.client ?? latest?.client ?? null,
         writer: c.writer,
