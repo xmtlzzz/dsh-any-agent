@@ -5,17 +5,36 @@
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Resource-Policy: same-origin
   Strict-Transport-Security: max-age=31536000; includeSubDomains
-  Content-Security-Policy: default-src 'self'; script-src 'self' {{THEME_SCRIPT_HASH}} https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://registry.npmjs.org https://api.github.com https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
 
 # HTML must revalidate; hashed assets can be cached forever.
+
 /
   Cache-Control: public, max-age=0, must-revalidate
+  Content-Security-Policy: default-src 'self'; script-src 'self' {{THEME_SCRIPT_HASH}} https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://registry.npmjs.org https://api.github.com https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+
 /index.html
   Cache-Control: public, max-age=0, must-revalidate
+  Content-Security-Policy: default-src 'self'; script-src 'self' {{THEME_SCRIPT_HASH}} https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://registry.npmjs.org https://api.github.com https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+
 /en/
   Cache-Control: public, max-age=0, must-revalidate
+  Content-Security-Policy: default-src 'self'; script-src 'self' {{THEME_SCRIPT_HASH}} https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://registry.npmjs.org https://api.github.com https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+
 /en/index.html
   Cache-Control: public, max-age=0, must-revalidate
+  Content-Security-Policy: default-src 'self'; script-src 'self' {{THEME_SCRIPT_HASH}} https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://registry.npmjs.org https://api.github.com https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+
+/404.html
+  Cache-Control: public, max-age=0, must-revalidate
+  Content-Security-Policy: default-src 'self'; script-src 'self' {{THEME_SCRIPT_HASH}} https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://registry.npmjs.org https://api.github.com https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+
+/docs/*
+  Cache-Control: public, max-age=0, must-revalidate
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' {{DOCS_SCRIPT_HASHES}} https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+
+/docs/_astro/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable

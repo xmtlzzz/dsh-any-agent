@@ -188,8 +188,8 @@ test('Single-client setup (--only), interactive 15-tool inspector, and repair co
     'codex', 'claude-code', 'claude-desktop', 'cursor', 'windsurf',
     'zed', 'gemini', 'antigravity', 'opencode', 'vscode',
   ];
-  assert.match(html, /href="https:\/\/github\.com\/xmtlzzz\/dsh-any-agent\/blob\/main\/CHANGELOG\.zh\.md"/);
-  assert.match(enHtml, /href="https:\/\/github\.com\/xmtlzzz\/dsh-any-agent\/blob\/main\/CHANGELOG\.md"/);
+  assert.match(html, /href="\/docs\/changelog\/"/);
+  assert.match(enHtml, /href="\/docs\/en\/changelog\/"/);
   for (const page of [html, enHtml]) {
     assert.match(page, /id="tool-detail"/, 'interactive tool detail panel must exist');
     assert.match(page, /id="copy-all-install"/, 'copy-all install button must exist');

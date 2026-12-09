@@ -19,6 +19,10 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'docs/zh/**'
+      - 'docs/en/**'
+      - 'CHANGELOG.md'
+      - 'CHANGELOG.zh.md'
       - 'docs/brand/header.jpg'
       - 'docs/images/dashboard.zh.png'
       - 'docs/images/dashboard.en.png'
@@ -41,7 +45,10 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
+
+      - name: Install website build dependencies
+        run: npm --prefix website ci
 
       - name: Build and verify website
         run: npm --prefix website run check

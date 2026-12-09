@@ -6,8 +6,15 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "node scripts/dev.mjs",
+    "docs:sync": "node scripts/sync-docs.mjs",
+    "docs:build": "node scripts/sync-docs.mjs && astro build --root docs-app",
+    "docs:dev": "node scripts/sync-docs.mjs && astro dev --root docs-app",
     "check": "node scripts/build.mjs && node --test test/*.test.mjs",
     "deploy": "npm run build && npx wrangler@4.125.0 deploy"
   },
-  "engines": { "node": ">=22" }
+  "engines": { "node": ">=22.23.4" },
+  "devDependencies": {
+    "@astrojs/starlight": "^0.43.2",
+    "astro": "^7.4.14"
+  }
 }

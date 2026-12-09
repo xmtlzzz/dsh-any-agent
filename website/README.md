@@ -4,14 +4,19 @@
 
 ## 本地开发
 
-需要 Node.js ≥ 22（仅官网构建；MCP 服务本体要求 Node.js ≥ 22.15），无需安装前端依赖。
+官网构建需要 Node.js ≥ 22.23.4，CI 使用 Node.js 24。
 
 ```bash
 cd website
+npm ci
 npm run dev
 ```
 
 预览地址为 `http://127.0.0.1:8770`。修改源码后重新执行构建或重启预览。
+
+Astro Starlight 在 `/docs/` 和 `/docs/en/` 提供精简的中英文用户文档。`install`、`usage`、`caveats` 的官网精简版位于 `docs-app/src/concise/{zh,en}/`（文末直链 GitHub 完整长文）；`changelog` 与 `compatibility` 由 `scripts/sync-docs.mjs` 自动截取近期版本，其余核心文档直接同步 `../docs/{zh,en}/*.md`；面向维护者的测试体系、实时查看设计稿与发布流程通过外链指向 GitHub 原文。生成的 Markdown 位于 `docs-app/src/content/docs/` 与 `docs-app/public/raw/`，均由 Git 忽略。
+
+仅开发文档时运行 `npm run docs:dev`，打开终端显示的本地地址。修改仓库原文后运行 `npm run docs:sync` 刷新预览。`npm run check` 构建整个网站并检查文档链接、搜索索引、CSP 和站点地图。
 
 ```bash
 npm run check

@@ -1,0 +1,391 @@
+---
+import { groupBySlug, iconPaths } from '../../../scripts/sync-docs.mjs';
+
+const route = Astro.locals.starlightRoute;
+const { title, description } = route.entry.data;
+const pathname = Astro.url.pathname;
+const isEn = Astro.currentLocale === 'en' || pathname.startsWith('/docs/en/');
+const localeKey = isEn ? 'en' : 'zh';
+const stripped = pathname.replace(/^\/docs\/(?:en\/)?/, '').replace(/\/$/, '');
+const slug = stripped || 'index';
+const group = groupBySlug[slug]?.[localeKey] ?? '';
+const rawHref = `/docs/raw/${localeKey}/${slug}.md`;
+const editHref = route.editUrl?.href ?? '';
+const viewHref = editHref ? editHref.replace('/edit/main/', '/blob/main/') : '';
+const iconMapJson = JSON.stringify(iconPaths);
+---
+<div class="docs-reading-bar" aria-hidden="true"><i id="docs-reading-progress"></i></div>
+<div class="docs-page-header" data-docs-icons={iconMapJson}>
+  <nav class="docs-breadcrumb" aria-label={isEn ? 'Breadcrumb' : '当前位置'}>
+    <a href={isEn ? '/docs/en/' : '/docs/'}>{isEn ? 'Docs' : '文档'}</a>
+    {group && slug !== 'index' && (
+      <>
+        <span aria-hidden="true">/</span>
+        <span>{group}</span>
+      </>
+    )}
+  </nav>
+  <h1 id="_top" class="docs-h1">{title}</h1>
+  {description && <p class="docs-lead">{description}</p>}
+  <div class="docs-actions">
+    <button
+      type="button"
+      class="docs-action-btn"
+      data-copy-md={rawHref}
+      data-label-default={isEn ? 'Copy Markdown' : '复制 Markdown'}
+      data-label-copied={isEn ? 'Copied' : '已复制'}
+      data-label-failed={isEn ? 'Copy failed' : '复制失败'}
+    >
+      <svg class="icon-copy" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect width="13" height="13" x="9" y="9" rx="2" />
+        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+      </svg>
+      <svg class="icon-check" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M5 13l4 4L19 7" />
+      </svg>
+      <span class="docs-action-label">{isEn ? 'Copy Markdown' : '复制 Markdown'}</span>
+    </button>
+
+    <div class="docs-menu-wrap" id="docs-open-menu-wrap">
+      <button
+        type="button"
+        class="docs-action-btn"
+        id="docs-open-trigger"
+        aria-haspopup="menu"
+        aria-expanded="false"
+        aria-controls="docs-open-menu"
+      >
+        <span>{isEn ? 'Open' : '打开'}</span>
+        <svg class="docs-menu-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      <div class="docs-menu-popover" id="docs-open-menu" role="menu" hidden>
+        <a class="docs-menu-item" role="menuitem" href={rawHref} target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <path d="M14 2v6h6" />
+          </svg>
+          <span>{isEn ? 'View raw Markdown' : '查看原文 Markdown'}</span>
+          <span class="docs-menu-ext" aria-hidden="true">↗</span>
+        </a>
+        {viewHref && (
+          <a class="docs-menu-item" role="menuitem" href={viewHref} target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.1.68-.22.68-.48v-1.86c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.64-1.33-2.22-.25-4.56-1.11-4.56-4.95 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.03A9.6 9.6 0 0 1 12 6.82c.85 0 1.7.12 2.5.34 1.9-1.3 2.74-1.03 2.74-1.03.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.85-2.34 4.7-4.57 4.95.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z" />
+            </svg>
+            <span>{isEn ? 'Open in GitHub' : '在 GitHub 查看'}</span>
+            <span class="docs-menu-ext" aria-hidden="true">↗</span>
+          </a>
+        )}
+        {editHref && (
+          <a class="docs-menu-item" role="menuitem" href={editHref} target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+            <span>{isEn ? 'Edit on GitHub' : '在 GitHub 编辑此页'}</span>
+            <span class="docs-menu-ext" aria-hidden="true">↗</span>
+          </a>
+        )}
+        <button type="button" class="docs-menu-item" role="menuitem" id="docs-copy-page-url">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
+          <span>{isEn ? 'Copy page link' : '复制本页链接'}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<button type="button" class="docs-back-top" id="docs-back-top" aria-label={isEn ? 'Back to top' : '回到顶部'} title={isEn ? 'Back to top' : '回到顶部'}>
+  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="m18 15-6-6-6 6" />
+  </svg>
+  <span>{isEn ? 'Top' : '顶部'}</span>
+</button>
+<div class="docs-toast" id="docs-toast" role="status" aria-live="polite"></div>
+
+<script>
+  const isEn = document.documentElement.lang.toLowerCase().startsWith('en');
+
+  /* ---------- 1. Floating Toast & Clipboard Helper ---------- */
+  const toastEl = document.getElementById('docs-toast');
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function showToast(message: string) {
+    if (!toastEl) return;
+    toastEl.textContent = message;
+    toastEl.classList.add('is-visible');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('is-visible'), 2000);
+  }
+
+  async function copyText(text: string) {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  }
+
+  /* ---------- 2. Copy Markdown & Open Dropdown Menu ---------- */
+  document.querySelectorAll<HTMLButtonElement>('[data-copy-md]').forEach((btn) => {
+    let resetTimer: ReturnType<typeof setTimeout> | null = null;
+    btn.addEventListener('click', async () => {
+      const url = btn.dataset.copyMd;
+      const label = btn.querySelector('.docs-action-label');
+      if (!url || !label) return;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        await copyText(await res.text());
+        btn.classList.add('is-copied');
+        label.textContent = btn.dataset.labelCopied || 'Copied';
+        showToast(isEn ? 'Markdown copied to clipboard' : '已复制当前文档 Markdown');
+      } catch {
+        label.textContent = btn.dataset.labelFailed || 'Failed';
+      }
+      if (resetTimer) clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        btn.classList.remove('is-copied');
+        label.textContent = btn.dataset.labelDefault || 'Copy Markdown';
+      }, 2000);
+    });
+  });
+
+  const menuWrap = document.getElementById('docs-open-menu-wrap');
+  const menuTrigger = document.getElementById('docs-open-trigger');
+  const menuPopover = document.getElementById('docs-open-menu');
+  const setMenuOpen = (open: boolean) => {
+    if (!menuTrigger || !menuPopover) return;
+    menuTrigger.setAttribute('aria-expanded', String(open));
+    menuPopover.hidden = !open;
+    menuWrap?.classList.toggle('is-open', open);
+  };
+  menuTrigger?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setMenuOpen(menuPopover?.hidden ?? true);
+  });
+  document.addEventListener('click', (event) => {
+    if (menuWrap && !menuWrap.contains(event.target as Node)) setMenuOpen(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') setMenuOpen(false);
+  });
+  document.getElementById('docs-copy-page-url')?.addEventListener('click', async () => {
+    setMenuOpen(false);
+    try {
+      await copyText(location.href);
+      showToast(isEn ? 'Page link copied' : '已复制本页链接');
+    } catch {}
+  });
+
+  /* ---------- 3. Collapsible Left Sidebar (Argus style + '[' shortcut) ---------- */
+  const sidebarToggle = document.getElementById('docs-sidebar-toggle');
+  function syncSidebarButton() {
+    const collapsed = document.documentElement.dataset.sidebar === 'collapsed';
+    if (!sidebarToggle) return;
+    sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
+    const label = collapsed
+      ? (isEn ? 'Expand sidebar ([)' : '展开侧栏 ([)')
+      : (isEn ? 'Collapse sidebar ([)' : '收起侧栏 ([)');
+    sidebarToggle.setAttribute('aria-label', label);
+    sidebarToggle.setAttribute('title', label);
+  }
+  function toggleSidebar() {
+    const next = document.documentElement.dataset.sidebar === 'collapsed' ? 'expanded' : 'collapsed';
+    document.documentElement.dataset.sidebar = next;
+    try {
+      if (next === 'collapsed') localStorage.setItem('dsh-docs-sidebar', 'collapsed');
+      else localStorage.removeItem('dsh-docs-sidebar');
+    } catch {}
+    syncSidebarButton();
+  }
+  sidebarToggle?.addEventListener('click', toggleSidebar);
+  syncSidebarButton();
+
+  /* ---------- 4. Sidebar Icons + Gliding Hover Pill (Argus / Fumadocs style) ---------- */
+  const headerEl = document.querySelector<HTMLElement>('.docs-page-header');
+  let iconMap: Record<string, string> = {};
+  try { iconMap = JSON.parse(headerEl?.dataset.docsIcons || '{}'); } catch {}
+
+  const sidebarContent = document.querySelector<HTMLElement>('.sidebar-content');
+  if (sidebarContent) {
+    // Inject crisp monochrome icons next to each sidebar link.
+    sidebarContent.querySelectorAll<HTMLAnchorElement>('li a[href]').forEach((link) => {
+      if (link.querySelector('.docs-nav-icon')) return;
+      const href = link.getAttribute('href') || '';
+      const slug = href.replace(/^\/docs\/(?:en\/)?/, '').replace(/\/$/, '') || 'index';
+      const svgInner = iconMap[slug];
+      if (!svgInner) return;
+      const icon = document.createElement('span');
+      icon.className = 'docs-nav-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${svgInner}</svg>`;
+      link.prepend(icon);
+    });
+
+    // Gliding background hover highlight behind sidebar links.
+    const hoverPill = document.createElement('div');
+    hoverPill.className = 'docs-sidebar-hover-pill';
+    hoverPill.setAttribute('aria-hidden', 'true');
+    sidebarContent.style.position = 'relative';
+    sidebarContent.prepend(hoverPill);
+
+    const movePill = (link: HTMLElement) => {
+      const containerRect = sidebarContent.getBoundingClientRect();
+      const rect = link.getBoundingClientRect();
+      const top = rect.top - containerRect.top + sidebarContent.scrollTop;
+      const left = rect.left - containerRect.left;
+      hoverPill.style.width = `${rect.width}px`;
+      hoverPill.style.height = `${rect.height}px`;
+      hoverPill.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+      hoverPill.style.opacity = '1';
+    };
+    sidebarContent.addEventListener('mouseover', (event) => {
+      const link = (event.target as Element | null)?.closest?.<HTMLElement>('li a');
+      if (link && sidebarContent.contains(link) && link.getAttribute('aria-current') !== 'page') {
+        movePill(link);
+      } else if ((event.target as Element | null)?.closest?.('li a[aria-current="page"]')) {
+        hoverPill.style.opacity = '0';
+      }
+    });
+    sidebarContent.addEventListener('mouseleave', () => { hoverPill.style.opacity = '0'; });
+  }
+
+  /* ---------- 5. Sliding TOC Active Indicator + Circular Reading Progress Ring ---------- */
+  const tocNav = document.querySelector<HTMLElement>('.right-sidebar-panel starlight-toc nav');
+  const tocHeading = document.querySelector<HTMLElement>('.right-sidebar-panel h2');
+  let ringCircle: SVGCircleElement | null = null;
+  const RING_CIRCUMFERENCE = 2 * Math.PI * 6.5;
+
+  if (tocHeading && !tocHeading.querySelector('.docs-toc-ring')) {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '15');
+    svg.setAttribute('height', '15');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.classList.add('docs-toc-ring');
+    const track = document.createElementNS(svgNS, 'circle');
+    track.setAttribute('cx', '8'); track.setAttribute('cy', '8'); track.setAttribute('r', '6.5');
+    track.setAttribute('fill', 'none'); track.setAttribute('stroke-width', '1.6');
+    track.classList.add('docs-toc-ring-track');
+    const prog = document.createElementNS(svgNS, 'circle');
+    prog.setAttribute('cx', '8'); prog.setAttribute('cy', '8'); prog.setAttribute('r', '6.5');
+    prog.setAttribute('fill', 'none'); prog.setAttribute('stroke-width', '1.7');
+    prog.setAttribute('stroke-linecap', 'round');
+    prog.setAttribute('stroke-dasharray', String(RING_CIRCUMFERENCE));
+    prog.setAttribute('stroke-dashoffset', String(RING_CIRCUMFERENCE));
+    prog.setAttribute('transform', 'rotate(-90 8 8)');
+    prog.classList.add('docs-toc-ring-fill');
+    svg.append(track, prog);
+    tocHeading.prepend(svg);
+    ringCircle = prog;
+  }
+
+  let tocThumb: HTMLElement | null = null;
+  let tocList: HTMLElement | null = null;
+  function updateTocThumb() {
+    if (!tocThumb || !tocList) return;
+    const active = tocList.querySelector<HTMLElement>('a[aria-current="true"]');
+    if (!active) {
+      tocThumb.style.opacity = '0';
+      return;
+    }
+    const listRect = tocList.getBoundingClientRect();
+    const rect = active.getBoundingClientRect();
+    const top = rect.top - listRect.top;
+    tocThumb.style.height = `${Math.max(18, rect.height - 4)}px`;
+    tocThumb.style.transform = `translateY(${top + 2}px)`;
+    tocThumb.style.opacity = '1';
+  }
+
+  if (tocNav) {
+    tocList = tocNav.querySelector<HTMLElement>('ul');
+    if (tocList) {
+      tocList.style.position = 'relative';
+      tocThumb = document.createElement('div');
+      tocThumb.className = 'docs-toc-thumb';
+      tocThumb.setAttribute('aria-hidden', 'true');
+      tocList.prepend(tocThumb);
+      new MutationObserver(updateTocThumb).observe(tocList, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['aria-current'],
+      });
+      requestAnimationFrame(updateTocThumb);
+      window.addEventListener('resize', updateTocThumb, { passive: true });
+    }
+  }
+
+  /* ---------- 6. Reading Scroll Progress + Back-to-Top ---------- */
+  const progressBar = document.getElementById('docs-reading-progress');
+  const progressWrap = progressBar?.parentElement;
+  const backTopBtn = document.getElementById('docs-back-top');
+  let rafId = 0;
+
+  function syncScroll() {
+    rafId = 0;
+    const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const ratio = max > 40 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+    if (progressBar && progressWrap) {
+      progressBar.style.transform = `scaleX(${ratio})`;
+      progressWrap.classList.toggle('is-visible', window.scrollY > 12 && max > 40);
+    }
+    if (ringCircle) {
+      ringCircle.setAttribute('stroke-dashoffset', String(RING_CIRCUMFERENCE * (1 - ratio)));
+    }
+    backTopBtn?.classList.toggle('is-visible', window.scrollY > 480);
+  }
+  const onScroll = () => { if (!rafId) rafId = requestAnimationFrame(syncScroll); };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
+  syncScroll();
+
+  backTopBtn?.addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  });
+
+  /* ---------- 7. Heading Anchor One-Click Copy + Toast ---------- */
+  document.querySelectorAll<HTMLAnchorElement>('.sl-markdown-content .sl-anchor-link').forEach((anchor) => {
+    anchor.addEventListener('click', async () => {
+      const href = anchor.getAttribute('href');
+      if (!href || !href.startsWith('#')) return;
+      try {
+        await copyText(`${location.origin}${location.pathname}${href}`);
+        anchor.classList.add('is-copied');
+        showToast(isEn ? 'Section link copied' : '已复制标题链接');
+        setTimeout(() => anchor.classList.remove('is-copied'), 1400);
+      } catch {}
+    });
+  });
+
+  /* ---------- 8. Keyboard Shortcuts: '/' for Search, '[' for Sidebar Toggle ---------- */
+  document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    const target = event.target as HTMLElement | null;
+    if (target && (target.matches('input, textarea, select') || target.isContentEditable)) return;
+    if (event.key === '/') {
+      const openBtn = document.querySelector<HTMLButtonElement>('site-search button[data-open-modal]');
+      if (openBtn && !openBtn.disabled) {
+        event.preventDefault();
+        openBtn.click();
+      }
+    } else if (event.key === '[' && window.innerWidth >= 800) {
+      event.preventDefault();
+      toggleSidebar();
+    }
+  });
+</script>

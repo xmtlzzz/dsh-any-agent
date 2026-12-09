@@ -1,0 +1,19 @@
+---
+const pathname = Astro.url.pathname;
+const isEn = Astro.currentLocale === 'en' || pathname.startsWith('/docs/en/');
+const targetHref = isEn
+  ? pathname.replace(/^\/docs\/en(\/|$)/, '/docs/')
+  : pathname.replace(/^\/docs(\/|$)/, '/docs/en/');
+const label = isEn ? '中文' : 'EN';
+const ariaLabel = isEn ? '切换到简体中文' : 'Switch to English';
+---
+<a
+  class="docs-ghost-lang"
+  href={targetHref}
+  hreflang={isEn ? 'zh-CN' : 'en'}
+  lang={isEn ? 'zh-CN' : 'en'}
+  aria-label={ariaLabel}
+  title={ariaLabel}
+>
+  {label}
+</a>

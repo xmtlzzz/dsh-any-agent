@@ -2,3 +2,6 @@ dist/
 .wrangler/
 node_modules/
 .env*
+docs-app/src/content/docs/
+docs-app/public/raw/
+docs-app/.astro/

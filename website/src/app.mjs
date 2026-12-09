@@ -67,7 +67,12 @@ const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const colorSchemeQuery = matchMedia('(prefers-color-scheme: light)');
 
 /* ---------- Theme Switching (View Transitions + synchronized fallback) ---------- */
-const siteTheme = (() => { try { return localStorage.getItem('dsh-theme'); } catch { return null; } })();
+const siteTheme = (() => {
+  try {
+    const saved = localStorage.getItem('dsh-theme');
+    return ['dark', 'light'].includes(saved) ? saved : localStorage.getItem('starlight-theme');
+  } catch { return null; }
+})();
 let hasManualTheme = ['dark', 'light'].includes(siteTheme);
 let theme = hasManualTheme ? siteTheme : (colorSchemeQuery.matches ? 'light' : 'dark');
 let themeVtToken = 0;
@@ -156,7 +161,10 @@ renderTheme();
 $('#theme-toggle')?.addEventListener('click', (event) => {
   hasManualTheme = true;
   const next = theme === 'dark' ? 'light' : 'dark';
-  try { localStorage.setItem('dsh-theme', next); } catch {}
+  try {
+    localStorage.setItem('dsh-theme', next);
+    localStorage.setItem('starlight-theme', next);
+  } catch {}
   applyThemeTransition(next, event.currentTarget);
 });
 colorSchemeQuery.addEventListener('change', (event) => {

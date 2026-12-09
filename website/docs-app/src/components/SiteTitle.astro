@@ -1,0 +1,31 @@
+---
+import whale from '../assets/whale.svg?url';
+
+const isEn = Astro.currentLocale === 'en' || Astro.url.pathname.startsWith('/docs/en/');
+const collapseLabel = isEn ? 'Toggle sidebar ([)' : '收起或展开侧栏 ([)';
+---
+<div class="docs-brand">
+  <a class="docs-title" href={isEn ? '/docs/en/' : '/docs/'} aria-label={isEn ? 'dsh-any-agent Docs' : 'dsh-any-agent 文档'}>
+    <img src={whale} alt="" width="24" height="24" />
+    <span>dsh-any-agent</span>
+    <span class="docs-title-sep" aria-hidden="true">/</span>
+    <span class="docs-title-sub">{isEn ? 'Docs' : '文档'}</span>
+  </a>
+  <a class="docs-ghost-link" href={isEn ? '/en/' : '/'}>
+    <span class="docs-home-arrow" aria-hidden="true">←</span>
+    <span>{isEn ? 'Home' : '官网'}</span>
+  </a>
+  <button
+    type="button"
+    class="docs-ghost-btn docs-sidebar-toggle"
+    id="docs-sidebar-toggle"
+    aria-label={collapseLabel}
+    title={collapseLabel}
+    aria-expanded="true"
+  >
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M9 3v18" />
+    </svg>
+  </button>
+</div>
