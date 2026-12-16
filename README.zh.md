@@ -140,13 +140,13 @@ dsh-any-agent-setup --only codex --yes
 | `dsh_start` | 建会话：工作区、权限档、审批策略、**思考深度（默认 `max`）**、模型 |
 | `dsh_send` | 派任务。**默认 `wait=false`：立刻返回 `run_id` + `sentinel_file`**，回合在后台跑，跑完由哨兵文件通知你（推荐）。`wait=true` 才原地阻塞到回合结束；到期（`timeout_ms`，默认 0 = 一直等）**只会转后台，不取消回合、不丢结果** |
 | `dsh_list` | 所有会话及运行状态：`running` / `idle` / `detached`，已跑时长、当前工具、本轮输出，以及待决审批、慢工具或长时间无进展提醒。`only_running=true` 只看活动会话 |
-| `dsh_read` | **游标式增量读**——看正在跑的会话此刻吐出了什么。cursor 是**修订号**：文本被追加过的条目会再次返回，按 `seq` 替换全文（不要重复累加） |
-| `dsh_get` | 会话详情和回合结果（含 `turn` 轮次）。传 `run_id` 或 `client_run_id` 查指定回合，只传会话 ID 查当前或最近已开始的回合。可选 `wait_ms`（0–120000）等待回合结束或出现待决审批时提前返回；重启后可读回保留的磁盘结果和审核单 |
-| `dsh_review` | **调用方审核**。对已完成的 run 提交 `pass` / `partial` / `fail`，可带理由与 findings。裁决写入 `<状态目录>/reviews/<conversation_id>/<run_id>.review.json`，并回写内存 run 与哨兵。默认 advisory：**不阻塞**下一次 `dsh_send` |
+| `dsh_read` | **游标式增量读**——看正在跑的会话此刻吐出了什么（含脱敏工具输入/耗时/错误预览与审批事件）。支持 `skip_prompt=true` 跳过提示回显、`tail=N` 直取最近 N 条；cursor 是**修订号**，按 `seq` 替换全文 |
+| `dsh_get` | 会话详情和回合结果（含 `turn` 轮次与本轮增量改动文件）。传 `run_id` 或 `client_run_id` 查指定回合，只传会话 ID 查当前或最近已开始的回合。可选 `wait_ms`（0–120000）等待回合结束或出现待决审批时提前返回；重启后可读回保留的磁盘结果和审核单 |
+| `dsh_review` | **调用方审核**。对已完成的 run 提交 `pass` / `partial` / `fail`，可带理由与 findings；传 `release=true` 可在记下裁决后顺手释放空闲会话进程。裁决写入 `<状态目录>/reviews/<conversation_id>/<run_id>.review.json`，并回写内存 run 与哨兵。默认 advisory：**不阻塞**下一次 `dsh_send` |
 | `dsh_interject` | 会话在忙时插话：`interject` 打断并改口，`queue` 等本轮跑完接着说。**这一轮同样会写哨兵**，返回里给 `sentinel_file`。两种模式以及会话空闲时都会**阻塞到新回合跑完**；想排队又不阻塞用 `dsh_send(queue=true)` |
 | `dsh_takeover` | **抢占写锁**。核实持锁进程的系统启动时间后才能终止它。接管另一个活着的实例还需要 `force=true`。无法核实身份时的处置见[写锁](docs/zh/locking.md)。 |
 | `dsh_interrupt` | 只停下、不说新话（会话不会损坏）；停下并改口用 `dsh_interject` |
-| `dsh_release` | 交还会话（释放写锁，之后可在你自己的 DSH GUI 里打开）。仍可 resume；`forget=true` 会写墓碑，此后按 id 查询一律拒绝，直到删除 `$DSH_HOME/.dsh-any-agent-forgotten/<id>.json` |
+| `dsh_release` | 交还会话（释放写锁并汇报剩余活进程与总 RSS，之后可在你自己的 DSH GUI 里打开）。仍可 resume；`forget=true` 会写墓碑，此后按 id 查询一律拒绝，直到删除 `$DSH_HOME/.dsh-any-agent-forgotten/<id>.json` |
 | `dsh_approval_decide` | 裁决待决审批（仅当 `on_approval=ask`） |
 | `dsh_status` | 轻量状态查询（单个会话），含 `turn` 轮次、当前工具耗时、卡住/审批提醒与写锁持有者 `lock_holder` |
 | `dsh_inbox` | **跨会话待决审批收件箱**：一次列出所有会话的审批、原因、输入与等待时长；裁决仍用 `dsh_approval_decide` |

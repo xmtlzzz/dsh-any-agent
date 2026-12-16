@@ -154,7 +154,8 @@ test('Website docs alignment: compatibility range, 15 tools, dashboard showcase,
   assert.match(enHtml, /Off by default since 0\.5\.0/);
   assert.match(enHtml, /dsh_send\(team=false\)<\/code> suppresses the experimental team hint/);
   for (const page of [html, enHtml]) {
-    assert.match(page, /0\.1\.7 ~ 0\.2\.2/);
+    assert.match(page, /0\.1\.7 ~ 0\.3\.0/);
+    assert.match(page, /0\.3\.0-rc\.2/);
     assert.match(page, /0\.8\.0/);
     assert.match(page, /0\.8\.1/);
     assert.doesNotMatch(page, /0\.7\.8/);
@@ -162,7 +163,7 @@ test('Website docs alignment: compatibility range, 15 tools, dashboard showcase,
     assert.match(page, /0\.2\.2-rc\.5/);
     assert.match(page, /0\.2\.2-rc\.2/);
     assert.match(page, /0\.1\.7-rc\.1 ~ 0\.2\.2-rc\.1/);
-    assert.match(page, /0\.2\.3\+/);
+    assert.match(page, /0\.3\.1\+/);
     assert.match(page, /tools_used/);
     assert.match(page, /DSH_BIN/);
     assert.match(page, /~\/\.dsh\/sessions/);

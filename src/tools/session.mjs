@@ -7,6 +7,7 @@ import { audit } from '../audit.mjs';
 import { L } from '../lang.mjs';
 import { listOrphans } from '../locks.mjs';
 import { runDoctor } from '../doctor.mjs';
+import { liveProcessSummary } from '../hub/reaper.mjs';
 import { latestRun } from './inspect.mjs';
 
 function attentionText(attention) {
@@ -216,10 +217,19 @@ export function createSessionHandlers(hub, { projectDir = null } = {}) {
     async dsh_release(args) {
       if (args.all === true) {
         const r = await hub.releaseAll({ force: args.force === true });
+        const summary = Number.isFinite(r.live_remaining) ? r : liveProcessSummary(hub);
         audit('release_all', { released: r.released, failed: r.failed.length, skipped_busy: r.skipped_busy.length });
         return {
           isError: r.failed.length > 0,
-          structured: { released: r.released, conversations: r.conversations, skipped_busy: r.skipped_busy, failed: r.failed },
+          structured: {
+            released: r.released,
+            conversations: r.conversations,
+            skipped_busy: r.skipped_busy,
+            failed: r.failed,
+            live_remaining: summary.live_remaining,
+            live_hosts: summary.live_hosts,
+            total_rss_mb: summary.total_rss_mb,
+          },
           text:
             L(
               `已释放 ${r.released} 个空闲会话进程（写锁让出，内存回收）。`,
@@ -240,11 +250,16 @@ export function createSessionHandlers(hub, { projectDir = null } = {}) {
             L(
               '\n会话日志都在磁盘上，之后派活会自动 resume；没有一个可释放时 released=0。',
               '\nSession logs are on disk, so a later dispatch resumes them; released=0 means nothing was releasable.',
+            ) +
+            L(
+              `\n当前剩余活进程: ${summary.live_remaining} 个，总 RSS: ${summary.total_rss_mb}MB。`,
+              `\nRemaining live processes: ${summary.live_remaining}, total RSS: ${summary.total_rss_mb}MB.`,
             ),
         };
       }
       const conv = await hub.get(args.conversation_id);
       const r = await conv.close({ forget: args.forget === true });
+      const summary = liveProcessSummary(hub);
       audit('release', {
         conversation_id: conv.id,
         forgotten: Boolean(r.forgotten),
@@ -252,8 +267,14 @@ export function createSessionHandlers(hub, { projectDir = null } = {}) {
       });
       return {
         isError: r.closed !== true || (args.forget === true && !r.forgotten),
-        structured: { conversation_id: args.conversation_id, ...r },
-        text: r.forgotten
+        structured: {
+          conversation_id: args.conversation_id,
+          ...r,
+          live_remaining: summary.live_remaining,
+          live_hosts: summary.live_hosts,
+          total_rss_mb: summary.total_rss_mb,
+        },
+        text: (r.forgotten
           ? L('已释放进程并从注册表移除。会话日志仍在磁盘上。', 'Process released and the conversation removed from the registry. The session log is still on disk.') +
             (r.worktree?.removed
               ? L(`\nworktree 已删除（${r.worktree.path}）；分支 ${r.worktree.branch} 保留。`, `\nWorktree deleted (${r.worktree.path}); branch ${r.worktree.branch} kept.`)
@@ -272,7 +293,11 @@ export function createSessionHandlers(hub, { projectDir = null } = {}) {
               : L(
                 '已释放 DSH 进程（写锁已让出，你可以在自己的 DSH GUI 里打开这个会话）。会话仍可 resume。',
                 'DSH process released (the write lock is free, so you can open this conversation in your own DSH GUI). It can still be resumed.',
-              ),
+              )) +
+          L(
+            `\n当前剩余活进程: ${summary.live_remaining} 个，总 RSS: ${summary.total_rss_mb}MB。`,
+            `\nRemaining live processes: ${summary.live_remaining}, total RSS: ${summary.total_rss_mb}MB.`,
+          ),
       };
     },
 

@@ -80,6 +80,7 @@ function commitAll(dir) {
 }
 
 const { gitStatus, sameWorkspaceSnapshot } = await import('../src/hub.mjs');
+const { diffWorkspaceSnapshots } = await import('../src/git-snapshot.mjs');
 const { createWorktree } = await import('../src/worktree.mjs');
 
 try {
@@ -127,6 +128,69 @@ try {
 
     const same = await gitStatus(repo);
     check('★ 什么都不改 → 判定为未变化', sameWorkspaceSnapshot(after, same) === true);
+  }
+
+  console.log('\n[1b] diffWorkspaceSnapshots：按路径识别本轮增量');
+  {
+    const repo = makeRepo('turn-delta');
+    writeFileSync(join(repo, 'tracked.txt'), 'v1\n');
+    writeFileSync(join(repo, 'dirty.txt'), 'base\n');
+    commitAll(repo);
+    const clean = await gitStatus(repo);
+
+    writeFileSync(join(repo, 'tracked.txt'), 'v2 changed\n');
+    const modified = await gitStatus(repo);
+    const d1 = diffWorkspaceSnapshots(clean, modified);
+    check('clean → modified 报出这一条', d1?.changed_files === 1 && d1.entries.length === 1 && d1.entries[0] === ' M tracked.txt', JSON.stringify(d1));
+    check(
+      '快照仍可 JSON 序列化，_pathDigests 不可枚举',
+      !JSON.stringify(modified).includes('_pathDigests') && Object.getOwnPropertyDescriptor(modified, '_pathDigests')?.enumerable === false,
+    );
+
+    // 回合前 dirty.txt 已经脏；本轮没碰它，只新增一个未跟踪文件。
+    writeFileSync(join(repo, 'dirty.txt'), 'dirty before turn\n');
+    const beforeTurn = await gitStatus(repo);
+    writeFileSync(join(repo, 'new.txt'), 'new\n');
+    const afterNew = await gitStatus(repo);
+    const d2 = diffWorkspaceSnapshots(beforeTurn, afterNew);
+    check('已有脏文件未动 + 新增文件 → 只报新文件', d2?.changed_files === 1 && d2.entries[0] === '?? new.txt', JSON.stringify(d2));
+
+    // 同一个已脏文件在回合内再次修改：状态行不变，size/mtime 变。
+    writeFileSync(join(repo, 'tracked.txt'), 'v3 changed in place, longer content\n');
+    const afterModify = await gitStatus(repo);
+    const d3 = diffWorkspaceSnapshots(afterNew, afterModify);
+    check('同一状态行但内容变了 → 仍报出该文件', d3?.changed_files === 1 && d3.entries[0] === ' M tracked.txt', JSON.stringify(d3));
+
+    // 未跟踪的杂项文件。
+    writeFileSync(join(repo, 'stray.tmp'), 'stray\n');
+    const afterStray = await gitStatus(repo);
+    const d4 = diffWorkspaceSnapshots(afterModify, afterStray);
+    check('未跟踪杂项文件 → ?? stray.tmp', d4?.changed_files === 1 && d4.entries[0] === '?? stray.tmp', JSON.stringify(d4));
+
+    // 文件被清理/删除。
+    rmSync(join(repo, 'stray.tmp'));
+    const afterClean = await gitStatus(repo);
+    const d5 = diffWorkspaceSnapshots(afterStray, afterClean);
+    check('消失的未跟踪文件 → cleaned <path>', d5?.changed_files === 1 && d5.entries[0] === 'cleaned stray.tmp', JSON.stringify(d5));
+
+    check(
+      '同一快照 → 0 条',
+      JSON.stringify(diffWorkspaceSnapshots(afterClean, afterClean)) === JSON.stringify({ changed_files: 0, entries: [] }),
+    );
+    check('没有 after → null', diffWorkspaceSnapshots(clean, null) === null);
+    const noBefore = diffWorkspaceSnapshots(null, afterClean);
+    check(
+      '没有 before → 汇总 after 的条目',
+      noBefore?.changed_files === afterClean.changed_files && noBefore.entries.length === Math.min(40, afterClean.entries.length),
+      JSON.stringify(noBefore),
+    );
+
+    // 手写快照（无 _pathDigests）退化为 entries 集合比较。
+    const handwritten = diffWorkspaceSnapshots(
+      { changed_files: 1, entries: [' M a.js'] },
+      { changed_files: 2, entries: [' M a.js', '?? b.js'] },
+    );
+    check('手写快照按 entries 集合比较', handwritten?.changed_files === 1 && handwritten.entries[0] === '?? b.js', JSON.stringify(handwritten));
   }
 
   console.log('\n[2] 脏文件 > 40，改动落在第 41 条之后');

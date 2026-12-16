@@ -7,8 +7,10 @@
  * `compactResultForBudget` / `psWaitCommand` / `psReadCommand`，外部的导入路径不变。
  */
 
-import { TURN_MAX_MS, toPosixPath } from './config.mjs';
+import { SENTINEL_WAIT_SEC, TURN_MAX_MS, toPosixPath } from './config.mjs';
 import { L } from './lang.mjs';
+
+export { SENTINEL_WAIT_SEC };
 
 /**
  * 把审核单渲染成调用方一眼能看到的文本块。
@@ -32,6 +34,12 @@ export function renderReviewSection(review) {
     bits.push(L(`工作区变化=${ev.workspace_changed ? '是' : '否'}`, `workspace changed=${ev.workspace_changed ? 'yes' : 'no'}`));
   }
   if (ev.changed_files != null) bits.push(L(`改动文件=${ev.changed_files}`, `changed files=${ev.changed_files}`));
+  if (Array.isArray(ev.changed_entries) && ev.changed_entries.length) {
+    const shown = ev.changed_entries.slice(0, 8);
+    const more = ev.changed_entries.length - shown.length;
+    const list = shown.join(', ') + (more > 0 ? `, +${more}` : '');
+    bits.push(L(`变更=[${list}]`, `files=[${list}]`));
+  }
   if (Array.isArray(ev.tools) && ev.tools.length) bits.push(L(`工具=[${ev.tools.join(', ')}]`, `tools=[${ev.tools.join(', ')}]`));
   if (ev.auto_approvals) {
     bits.push(L(
@@ -87,13 +95,6 @@ export function compactResultForBudget(result, cap) {
   }
   return out;
 }
-
-/**
- * 等哨兵的后台命令多久放弃（秒）：回合总时长上限 + 5 分钟。到上限看门狗会取消回合、照常写哨兵；
- * 服务进程半路退出也会写"已中断"哨兵（被直接杀掉时由下一个启动的进程补写）。所以正常情况下
- * 哨兵一定先到，等到 TIMEOUT 只说明服务退出后一直没再起来。上限关掉（0）时用 35 分钟兜底。
- */
-export const SENTINEL_WAIT_SEC = TURN_MAX_MS > 0 ? Math.ceil(TURN_MAX_MS / 1000) + 300 : 2100;
 
 /**
  * PowerShell 版的哨兵等待命令（Windows 宿主上 Git Bash 可能不可用或挂住）。
@@ -170,6 +171,22 @@ export function renderSendResult(r) {
   lines.push('');
   lines.push(`[${meta.join(' · ')}]`);
 
+  const hasTurnDelta = Array.isArray(r.diff_stat?.turn_changed_entries);
+  const touched = hasTurnDelta
+    ? r.diff_stat.turn_changed_entries
+    : (Array.isArray(r.diff_stat?.entries) ? r.diff_stat.entries : []);
+  if (r.workspace_changed && touched.length) {
+    const shown = touched.slice(0, 8);
+    const total = hasTurnDelta
+      ? (r.diff_stat?.turn_changed_files ?? touched.length)
+      : (r.diff_stat?.changed_files ?? touched.length);
+    const more = Math.max(0, total - shown.length);
+    lines.push(L(
+      `本轮改动文件 (${total}): ${shown.join(', ')}${more ? ` +${more} more` : ''}`,
+      `Files changed this turn (${total}): ${shown.join(', ')}${more ? ` +${more} more` : ''}`,
+    ));
+  }
+
   if (r.review) {
     lines.push('');
     lines.push(renderReviewSection(r.review));
@@ -233,6 +250,7 @@ export function backgroundReceipt(hub, conv, res) {
     : L('已在后台执行（**回合没有被取消**）。', 'Running in the background (**the turn was not cancelled**).');
   const hint = approvalWaitHint(conv);
   const { bashWait, psWait, approvalFields } = runWaitCommands(hub, conv, sentinel, sentinelPosix);
+  const cliWait = `dsh-any-agent wait "${String(sentinel).replace(/"/g, '\\"')}"${conv.onApproval === 'ask' ? ' --approval' : ''}`;
   return {
     structured: {
       conversation_id: conv.id,
@@ -243,6 +261,8 @@ export function backgroundReceipt(hub, conv, res) {
       sentinel_file: sentinel,
       /** Bash/MSYS 形式（D:\a\b → /d/a/b）；非 Windows 等于 sentinel_file。 */
       sentinel_file_posix: sentinelPosix,
+      /** 跨平台 CLI 等待命令（Windows 上不必落回 Git Bash）。 */
+      sentinel_wait_cli: cliWait,
       ...approvalFields,
       /** Windows 宿主：现成的 PowerShell 等待命令（路径已按单引号字面量转义）。 */
       ...(process.platform === 'win32'
@@ -263,22 +283,35 @@ export function backgroundReceipt(hub, conv, res) {
       ) +
       `  ${sentinelPosix}\n` +
       L(
-        `推荐用后台任务等它出现，文件一到就会唤醒你：\n`,
-        `Wait for it with a background task; you are woken as soon as the file exists:\n`,
+        `推荐用跨平台 CLI 等待（可同时等多个 run：--mode any|all）：\n`,
+        `Prefer the cross-platform CLI wait (can wait on several runs at once: --mode any|all):\n`,
       ) +
-      `  Bash(run_in_background): ${bashWait}\n` +
+      `  ${cliWait}\n` +
+      L(
+        `或在同一轮里用 dsh_get(conversation_id, run_id, wait_ms=...) 阻塞等待。\n\n`,
+        `Or block inside the same turn with dsh_get(conversation_id, run_id, wait_ms=...).\n\n`,
+      ) +
       (process.platform === 'win32'
         ? L(
-            `Windows 上 Bash 不可用（或会挂住）时，用 PowerShell 版本（原生路径，已转义好）：\n`,
-            `On Windows, when Bash is unavailable (or hangs), use the PowerShell version (native path, already escaped):\n`,
+            `Windows 上优先用上面的 CLI 或下面的 PowerShell 版本（原生路径，已转义好）；Bash 不可用或会挂住时才用最后的 Git Bash 兜底：\n`,
+            `On Windows, prefer the CLI above or the PowerShell version below (native path, already escaped); use the Git Bash fallback last, when Bash is unavailable (or hangs):\n`,
           ) +
           `  PowerShell(run_in_background): ${psWait}\n` +
           L(
             `读取时必须带 -Encoding UTF8（Windows PowerShell 5.1 默认按 ANSI 读，会乱码/解析失败）：\n`,
             `Read it with -Encoding UTF8 (Windows PowerShell 5.1 reads as ANSI by default, which garbles the text and breaks parsing):\n`,
           ) +
-          `  ${psReadCommand(sentinel)}\n`
-        : '') +
+          `  ${psReadCommand(sentinel)}\n` +
+          L(
+            `Git Bash 兜底（不可用或会挂住时忽略这一条）：\n`,
+            `Git Bash fallback (ignore this when Bash is unavailable or hangs):\n`,
+          ) +
+          `  Bash(run_in_background): ${bashWait}\n`
+        : L(
+            `也可以用后台任务等它出现，文件一到就会唤醒你：\n`,
+            `You can also wait for it with a background task; you are woken as soon as the file exists:\n`,
+          ) +
+          `  Bash(run_in_background): ${bashWait}\n`) +
       (hint ? '' : TURN_MAX_MS > 0
         ? L(
             `等待上限是回合总时长上限 + 5 分钟，哨兵一定先到；真等到 TIMEOUT 说明本服务被杀后没再起来 —— 重连本服务，哨兵会补出来。\n`,

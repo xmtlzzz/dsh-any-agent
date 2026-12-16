@@ -36,7 +36,7 @@ const standalone = new Map([
   ['restore', './restore.mjs'],
   ['workspaces', './dsh-any-agent-workspaces.mjs'],
 ]);
-const subcommand = standalone.has(argv[0]) || ['doctor', 'watch', 'dashboard', 'daemon', 'team'].includes(argv[0]);
+const subcommand = standalone.has(argv[0]) || ['doctor', 'watch', 'dashboard', 'daemon', 'team', 'wait'].includes(argv[0]);
 const help = argv.includes('--help') || argv.includes('-h');
 if (!subcommand && (argv.includes('--version') || argv.includes('-v'))) {
   process.stdout.write(version + '\n');
@@ -61,6 +61,8 @@ if (!subcommand && help) {
     '  dsh-any-agent dashboard [--open] [--detach]   serve a read-only local dashboard\n' +
     '  dsh-any-agent dashboard --export <conv>      export the dashboard as HTML\n' +
     '  dsh-any-agent dashboard status|stop         manage the detached dashboard\n' +
+    '  dsh-any-agent wait <target...> [--mode all|any] [--timeout <sec>] [--approval] [--json]\n' +
+    '                                               wait for one or more completion sentinels\n' +
     '  dsh-any-agent --version       print the version and exit\n' +
     '  dsh-any-agent --help          this text\n\n' +
     'Register it with your client:\n' +
@@ -262,6 +264,15 @@ if (argv[0] === 'team') {
   }
   process.stderr.write(usage);
   process.exit(2);
+}
+
+/**
+ * `dsh-any-agent wait <target...>`：等完成哨兵（事件驱动 + 轮询兜底）。
+ * 必须在 runServer() 之前分派：不启动 Hub、不连 DSH、不碰写锁。
+ */
+if (argv[0] === 'wait') {
+  const { runWait } = await import('../src/wait-cli.mjs');
+  process.exit(await runWait(argv.slice(1)));
 }
 
 if (argv[0] === 'doctor') process.exitCode = await doctor(argv.slice(1));

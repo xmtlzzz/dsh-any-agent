@@ -89,8 +89,8 @@ export const TOOL_DEFS = [
           type: 'string',
           maxLength: 200,
           description:
-            '可读的会话标签（最长 200 字）。注意 DSH 自己的标题是首条消息的截断前缀（约 13–15 字），会优先显示；' +
-            '这里给的值不会被覆盖，而是在 dsh_get / dsh_start 里作为「标题提示」一并返回。',
+            '可读的会话标签（最长 200 字）。优先作为 title 展示（比 DSH 截取的首条消息前缀更清晰）；' +
+            'DSH 原生自动标题仍保留在 native_title 里。',
         },
         reasoning_effort: {
           type: 'string',
@@ -244,13 +244,23 @@ export const TOOL_DEFS = [
       '就能像切换窗口一样轮流观察多个会话。' +
       '输出缓冲**只在内存里且有界**（环形，满则丢最旧），服务/进程退出即消失；' +
       '**思考内容不进缓冲**——只有 include_reasoning=true 时才会附带"当前正在跑那一轮"的实时思考。' +
-      'cursor 是**修订号**：同一条目被追加文本后会再次返回，调用方按 `seq` 用它替换全文（不要重复累加）。',
+      'cursor 是**修订号**：同一条目被追加文本后会再次返回，调用方按 `seq` 用它替换全文（不要重复累加）。' +
+      '支持 skip_prompt=true 跳过 kind=user 的提示回显，或用 tail=N 直接取最近 N 条匹配条目并把游标推到尾部。',
     inputSchema: S(
       {
         conversation_id: CONV_ID,
         cursor: { type: 'number', description: '上次返回的 cursor；首次不传或传 0。' },
         include_reasoning: { type: 'boolean', description: '附带当前回合的实时思考内容，默认 false。' },
         limit: { type: 'number', description: '单次最多返回多少条，默认 200。' },
+        skip_prompt: {
+          type: 'boolean',
+          description: '跳过 prompt 回显条目（kind=user），默认 false。只关心工具调用与正文输出时用 true。',
+        },
+        tail: {
+          type: 'integer',
+          minimum: 1,
+          description: '只取最近 N 条匹配条目，并把游标推进到尾部（不传 = 从 cursor 顺序增量读）。适合接续一个已经跑了很久的回合。',
+        },
       },
       ['conversation_id'],
     ),
@@ -316,7 +326,8 @@ export const TOOL_DEFS = [
       '（核验清单 + 证据摘要 + review_id）。在把结果当作完成之前，调用方应自己核验（读改动的文件、看 git diff、跑测试等），' +
       '再调用本工具记录 pass / partial / fail。' +
       '**默认是建议式审核**：不阻塞后续 dsh_send，也不会自动把审核意见回灌给 DSH；需要修就再 dsh_send。' +
-      'run 记录被内存挤出或服务重启后仍可提交（以哨兵文件为准）。',
+      'run 记录被内存挤出或服务重启后仍可提交（以哨兵文件为准）。' +
+      'release=true 时，记录裁决后若会话空闲就释放其 DSH 进程（腾出写锁与内存；正在跑回合则安全跳过）。',
     inputSchema: S(
       {
         conversation_id: CONV_ID,
@@ -331,6 +342,10 @@ export const TOOL_DEFS = [
           type: 'array',
           items: { type: 'string' },
           description: '逐条问题清单，可选；最多 50 条、每条 2000 字。',
+        },
+        release: {
+          type: 'boolean',
+          description: '记录裁决后释放空闲会话的 DSH 进程（释放写锁与内存；正在跑回合时安全跳过）。默认 false。',
         },
       },
       ['conversation_id', 'run_id', 'verdict'],
@@ -420,7 +435,8 @@ export const TOOL_DEFS = [
       '（想恢复可按错误里的路径删除墓碑文件，默认在 `$DSH_HOME/.dsh-any-agent-forgotten/<id>.json`）。' +
       '★ 用完了想一次性腾内存就传 all=true（每个会话约 300-480MB；默认 `MAX_LIVE=4` 会回收最久未用者，' +
       'all=true 会释放**空闲**会话，正在跑回合的默认跳过；确实要连跑着的也停掉请传 force=true）。' +
-      '对单个会话 release 会停掉其 DSH 进程；若它正在跑回合，该回合会被中断。',
+      '对单个会话 release 会停掉其 DSH 进程；若它正在跑回合，该回合会被中断。' +
+      '审核完想顺手释放，可用 dsh_review(release=true)，不必再调本工具。',
     inputSchema: S(
       {
         conversation_id: CONV_ID,

@@ -8,7 +8,7 @@
  *
  * This file holds what the client reads up front: titles, descriptions, parameter descriptions
  * and the instructions. The text a tool returns at run time is translated where it is produced,
- * with `L('中文', 'English')` from lang.mjs.
+ * with the bilingual `L(zh, en)` helper from lang.mjs.
  */
 
 import {
@@ -46,9 +46,8 @@ export const TOOL_TEXT_EN = {
         'Callers can choose a stricter policy. The operator sets DSH_MCP_APPROVAL to permit a less restrictive policy. ' +
         'ask leaves each request pending until you decide it with dsh_approval_decide.',
       title_hint:
-        'A readable label for the conversation (up to 200 characters). DSH\'s own title is a truncated prefix of the first ' +
-        'message (about 13-15 characters) and is shown first; the value given here is not overwritten and comes back in ' +
-        'dsh_get / dsh_start as the title hint.',
+        'A readable label for the conversation (up to 200 characters). Shown first as title (clearer than DSH\'s truncated ' +
+        'first-message prefix); DSH\'s own auto-generated title is preserved in native_title.',
       reasoning_effort:
         `Reasoning effort, default ${DEFAULT_REASONING_EFFORT}. ACP's own default is "Provider default" (unset); this server ` +
         'sets max explicitly. Lower it to save money.',
@@ -146,12 +145,18 @@ export const TOOL_TEXT_EN = {
       'bounded** (a ring; the oldest entries are dropped) and disappears when the server or process exits. ' +
       '**Reasoning is not buffered**: live reasoning of the turn currently running is attached only with include_reasoning=true. ' +
       'The cursor is a **revision number**: an entry whose text grew is returned again; match it by `seq` and replace its text ' +
-      '(do not append twice).',
+      '(do not append twice). Pass skip_prompt=true to omit kind=user prompt echoes, or tail=N to jump to the latest N ' +
+      'matching entries and advance the cursor to the tail.',
     params: {
       conversation_id: CONV_ID,
       cursor: 'The cursor returned last time; omit or pass 0 on the first call.',
       include_reasoning: 'Attach the live reasoning of the current turn. Default false.',
       limit: 'Maximum entries per call. Default 200.',
+      skip_prompt:
+        'Omit prompt echo entries (kind=user). Default false; pass true when you only care about DSH tool calls and answer output.',
+      tail:
+        'Return only the latest N matching entries and advance the cursor to the tail (omit to read incrementally from cursor). ' +
+        'Useful when joining a turn that has been running for a long time.',
     },
   },
   dsh_get: {
@@ -185,7 +190,8 @@ export const TOOL_TEXT_EN = {
       'the changed files, look at git diff, run tests), then call this tool to record pass / partial / fail. ' +
       '**Reviews are advisory by default**: they do not block later dsh_send calls and are not fed back to DSH automatically; ' +
       'send another dsh_send if something needs fixing. A verdict can still be submitted after the run record was evicted from ' +
-      'memory or the server restarted (the sentinel file is the reference).',
+      'memory or the server restarted (the sentinel file is the reference). With release=true, after recording the verdict, ' +
+      'release the conversation\'s DSH process when it is idle (freeing the write lock and memory; safely skipped while a turn runs).',
     params: {
       conversation_id: CONV_ID,
       run_id: 'The dispatch being reviewed (the run_id on the review ticket).',
@@ -193,6 +199,9 @@ export const TOOL_TEXT_EN = {
         'pass = usable as is; partial = partly usable, needs more work; fail = unusable, redo. fail and partial require a reason.',
       notes: 'The reason. Required for fail/partial (or use findings instead). Up to 8000 characters.',
       findings: 'Optional itemised list of problems; up to 50 items of up to 2000 characters each.',
+      release:
+        'After recording the verdict, release the idle conversation\'s DSH process (frees the write lock and memory; safely ' +
+        'skipped while a turn is running). Default false.',
     },
   },
   dsh_interject: {
@@ -255,7 +264,8 @@ export const TOOL_TEXT_EN = {
       'named in the error, by default `$DSH_HOME/.dsh-any-agent-forgotten/<id>.json`). ' +
       'To free memory in one go when you are done, pass all=true (each conversation is about 300-480 MB; the default ' +
       '`MAX_LIVE=4` already reaps the least recently used one; all=true releases **idle** conversations and skips ones running ' +
-      'a turn unless force=true). Releasing a single conversation stops its DSH process; if a turn is running, it is interrupted.',
+      'a turn unless force=true). Releasing a single conversation stops its DSH process; if a turn is running, it is interrupted. ' +
+      'After a review, dsh_review(release=true) can release it for you instead of calling this tool again.',
     params: {
       conversation_id: CONV_ID,
       forget: 'Also remove it from this server\'s registry. Default false.',

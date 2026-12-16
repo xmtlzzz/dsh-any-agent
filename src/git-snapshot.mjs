@@ -28,6 +28,78 @@ export function sameWorkspaceSnapshot(a, b) {
   return JSON.stringify(a.entries ?? []) === JSON.stringify(b.entries ?? []);
 }
 
+/** 从展示行里还原路径（`XY path` 或重命名的 `XY old -> new`）。 */
+function displayPathOf(display) {
+  const text = String(display ?? '');
+  const rest = text.length > 3 ? text.slice(3) : text;
+  const arrow = rest.lastIndexOf(' -> ');
+  return arrow >= 0 ? rest.slice(arrow + 4) : rest;
+}
+
+/** `_pathDigests` 可能是 Map（当前实现），也可能是手写快照里的普通对象。 */
+function toDigestMap(value) {
+  if (value instanceof Map) return value;
+  if (value && typeof value === 'object') return new Map(Object.entries(value));
+  return null;
+}
+
+const byString = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * 比较回合前后的两份快照，返回**本轮**真正变化的路径（纯函数）。
+ *
+ * 与 `sameWorkspaceSnapshot` 不同：后者只回答“变没变”，这里回答“变了哪些”。
+ * 优先使用每次 `gitStatus` 附带的非枚举 `_pathDigests`（全量条目，含逐路径
+ * size/mtime），所以回合前已脏、回合内又被改的文件也能识别；手写快照没有
+ * `_pathDigests` 时退化为比较 entries 集合。
+ *
+ * @param {{ changed_files?: number, entries?: string[], _pathDigests?: any } | null | undefined} before
+ * @param {{ changed_files?: number, entries?: string[], _pathDigests?: any } | null | undefined} after
+ * @returns {{ changed_files: number, entries: string[] } | null}
+ */
+export function diffWorkspaceSnapshots(before, after) {
+  if (!after) return null;
+  if (!before) {
+    return { changed_files: after.changed_files ?? 0, entries: (after.entries ?? []).slice(0, 40) };
+  }
+  if (sameWorkspaceSnapshot(before, after)) return { changed_files: 0, entries: [] };
+
+  const beforeDigests = toDigestMap(before._pathDigests);
+  const afterDigests = toDigestMap(after._pathDigests);
+  /** @type {string[]} */
+  const diff = [];
+
+  if (beforeDigests && afterDigests) {
+    const afterPaths = new Set([...afterDigests.keys()].map(displayPathOf));
+    for (const [display, digest] of afterDigests) {
+      if (beforeDigests.get(display) !== digest) diff.push(display);
+    }
+    for (const display of beforeDigests.keys()) {
+      if (afterDigests.has(display)) continue;
+      const path = displayPathOf(display);
+      // 同一路径在 after 里换了状态行时，after 的展示行已经代表它了。
+      if (afterPaths.has(path)) continue;
+      diff.push(`cleaned ${path}`);
+    }
+  } else {
+    const beforeEntries = before.entries ?? [];
+    const afterEntries = after.entries ?? [];
+    const beforeSet = new Set(beforeEntries);
+    const afterSet = new Set(afterEntries);
+    const afterPaths = new Set(afterEntries.map(displayPathOf));
+    for (const display of afterEntries) if (!beforeSet.has(display)) diff.push(display);
+    for (const display of beforeEntries) {
+      if (afterSet.has(display)) continue;
+      const path = displayPathOf(display);
+      if (afterPaths.has(path)) continue;
+      diff.push(`cleaned ${path}`);
+    }
+  }
+
+  const entries = [...new Set(diff)].sort(byString);
+  return { changed_files: entries.length, entries: entries.slice(0, 40) };
+}
+
 const GIT_TIMEOUT_MS = 8000;
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 const MAX_UNTRACKED_DIR_ENTRIES = 2000;
@@ -125,38 +197,45 @@ function parsePorcelainZ(stdout) {
  * - 未跟踪目录（`?? dir/`）：目录 mtime 只在直接子项增删时变，光看它不够，
  *   所以递归展开（只用 lstat，不跟随符号链接/不钻 .git，且有预算上限）；
  * - 已跟踪的目录条目（子模块）：只看它自己的 lstat，避免把子模块整个走一遍。
+ *
+ * `also` 可选：同一次遍历里把完全相同的字节流也喂给“单条目摘要”，
+ * 这样既不用为每个路径重复 lstat/递归，也不会让未跟踪目录的预算被扣两次。
  */
-function hashPathStat(hash, full, label, budget) {
+function hashPathStat(hash, full, label, budget, also = null) {
+  const update = (chunk) => {
+    hash.update(chunk);
+    also?.update(chunk);
+  };
   let st;
   try {
     st = lstatSync(full);
   } catch {
-    hash.update(`${label}\0missing\0`);
+    update(`${label}\0missing\0`);
     return;
   }
   if (st.isDirectory() && budget) {
-    hash.update(`${label}\0dir\0${st.mtimeMs}\0`);
+    update(`${label}\0dir\0${st.mtimeMs}\0`);
     let entries;
     try {
       entries = readdirSync(full, { withFileTypes: true });
     } catch {
-      hash.update('unreadable\0');
+      update('unreadable\0');
       return;
     }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const ent of entries) {
       if (ent.name === '.git') continue;
       if (budget.left <= 0) {
-        hash.update(`${label}\0truncated\0`);
+        update(`${label}\0truncated\0`);
         return;
       }
       budget.left -= 1;
-      hashPathStat(hash, join(full, ent.name), `${label}/${ent.name}`, budget);
+      hashPathStat(hash, join(full, ent.name), `${label}/${ent.name}`, budget, also);
     }
     return;
   }
   const kind = st.isSymbolicLink() ? 'link' : st.isFile() ? 'file' : st.isDirectory() ? 'dir' : 'other';
-  hash.update(`${label}\0${kind}\0${st.size}\0${st.mtimeMs}\0`);
+  update(`${label}\0${kind}\0${st.size}\0${st.mtimeMs}\0`);
 }
 
 /**
@@ -192,7 +271,10 @@ export async function gitStatus(cwd) {
     if (!rows.length) {
       // 干净工作区的指纹只由 HEAD 决定（非空状态的指纹至少多一条状态行，不会与它相同）。
       const fingerprint = createHash('sha256').update(`clean\0${head}\0`).digest('hex');
-      return { changed_files: 0, entries: [], fingerprint };
+      const snap = { changed_files: 0, entries: [], fingerprint };
+      // 非枚举：JSON 序列化（哨兵 / contract 快照）与现有断言完全看不到它。
+      Object.defineProperty(snap, '_pathDigests', { value: new Map(), enumerable: false });
+      return snap;
     }
     // git 输出的是 `C:/...` 风格，统一成原生分隔符，后面 startsWith 才不会误判越界。
     const root = resolve(String(rootOut ?? '').trim() || cwd);
@@ -216,28 +298,38 @@ export async function gitStatus(cwd) {
     hash.update(`head\0${head}\0`);
     const budget = { left: MAX_UNTRACKED_DIR_ENTRIES };
     const entries = [];
+    /** @type {Map<string, string>} */
+    const pathDigests = new Map();
     const rootPrefix = root.endsWith(sep) ? root : root + sep;
     for (const row of sorted) {
       const display = row.orig ? `${row.status} ${row.orig} -> ${row.path}` : `${row.status} ${row.path}`;
       if (entries.length < 40) entries.push(display);
       hash.update(display);
       hash.update('\0');
+      // 单条目摘要：状态 + 路径身份 + 该路径自己的 size/mtime（未跟踪目录递归）。
+      const entryHash = createHash('sha256');
+      entryHash.update(`${row.status}\0${row.path}\0${row.orig ?? ''}\0`);
 
       const cleanPath = row.path.endsWith('/') ? row.path.slice(0, -1) : row.path;
       const full = resolve(root, cleanPath);
       if (full !== root && !full.startsWith(rootPrefix)) {
         hash.update('outside-worktree\0');
+        entryHash.update('outside-worktree\0');
+        pathDigests.set(display, `${row.status}\0${entryHash.digest('hex')}`);
         continue;
       }
       // 只有未跟踪目录需要递归；已跟踪条目（含子模块）看 lstat 即可。
-      hashPathStat(hash, full, cleanPath, row.status === '??' ? budget : null);
+      hashPathStat(hash, full, cleanPath, row.status === '??' ? budget : null, entryHash);
+      pathDigests.set(display, `${row.status}\0${entryHash.digest('hex')}`);
     }
 
-    return {
+    const snap = {
       changed_files: rows.length,
       entries,
       fingerprint: hash.digest('hex'),
     };
+    Object.defineProperty(snap, '_pathDigests', { value: pathDigests, enumerable: false });
+    return snap;
   } catch {
     return null;
   }

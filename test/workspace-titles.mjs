@@ -16,13 +16,22 @@
  */
 
 import './live-sandbox.mjs'; // 必须是第一条 import：live 事件别写进真实 ~/.dsh
-import { existsSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, parse, sep } from 'node:path';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { Conversation, Hub, homeWorkspaceProblem, fsCaseInsensitive } from '../src/hub.mjs';
+// ★ 隔离 DSH_HOME：标题快照会读投影缓存，绝不能碰用户真实 ~/.dsh。
+// 必须在加载 src/ 之前设置（config.mjs 在 import 时读取环境变量），所以这里用动态 import。
+const DSH_HOME_SANDBOX = mkdtempSync(join(tmpdir(), 'dsh-any-agent-dsh-home-'));
+process.env.DSH_HOME = DSH_HOME_SANDBOX;
+process.on('exit', () => {
+  try { rmSync(DSH_HOME_SANDBOX, { recursive: true, force: true }); } catch {}
+});
+
+const { Conversation, Hub, homeWorkspaceProblem, fsCaseInsensitive } = await import('../src/hub.mjs');
+const { DSH_PROJCACHE_REL, DSH_PROJCACHE_ROWS } = await import('../src/dsh-contract.mjs');
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 void HERE;
@@ -115,13 +124,12 @@ console.log('\n[2] title_hint 与 DSH 自动标题分成两个字段返回');
 check('Hub 与 Conversation 都可以导入',
   typeof Hub === 'function' && typeof Conversation === 'function');
 
-// snapshot() 依赖磁盘投影缓存；这里直接验证字段约定：两个字段都存在且互不覆盖。
-{
-  // 用一个最小替身走 snapshot 的标题决策，避免拉起 DSH。
-  // snapshot 属于 Conversation，不属于 Hub —— 这里曾经写错，被断言抓到了。
+// 用一个最小替身走 snapshot 的标题决策，避免拉起 DSH。
+// snapshot 属于 Conversation，不属于 Hub —— 这里曾经写错，被断言抓到了。
+const snapshotOf = (id, titleHint) => {
   const conv = Object.create(Conversation.prototype);
-  conv.id = 'nonexistent-session-for-test';
-  conv.titleHint = '可读标签';
+  conv.id = id;
+  conv.titleHint = titleHint;
   // snapshot 会读几个宿主字段，补齐它们但**不拉起 DSH**。
   conv.turnCount = 0;
   conv.createdAt = Date.now();
@@ -129,9 +137,14 @@ check('Hub 与 Conversation 都可以导入',
   conv.cfg = {};
   conv.workspace = null;
   conv.pendingApprovals = new Map();
+  return conv.snapshot();
+};
+
+// snapshot() 依赖磁盘投影缓存；这里直接验证字段约定：两个字段都存在且互不覆盖。
+{
   let snap = null;
   try {
-    snap = conv.snapshot();
+    snap = snapshotOf('nonexistent-session-for-test', '可读标签');
   } catch (e) {
     console.log('         snapshot threw: ' + e.message);
     snap = null;
@@ -143,7 +156,42 @@ check('Hub 与 Conversation 都可以导入',
       snap.title_hint === '可读标签', JSON.stringify(snap.title_hint));
     check('会话不存在时 title 退回 title_hint',
       snap.title === '可读标签', JSON.stringify(snap.title));
+    check('会话不存在时 title_source = title_hint',
+      snap.title_source === 'title_hint', JSON.stringify(snap.title_source));
+    check('没有原生标题时 native_title = null',
+      snap.native_title === null, JSON.stringify(snap.native_title));
   }
+}
+
+// 两者同时存在：title 优先 title_hint，原生标题仍完整保留在 native_title。
+{
+  const id = '11111111-1111-1111-1111-111111111111';
+  const cacheDir = join(DSH_HOME_SANDBOX, ...DSH_PROJCACHE_REL);
+  mkdirSync(cacheDir, { recursive: true });
+  writeFileSync(
+    join(cacheDir, `${id}.json`),
+    JSON.stringify({ record: { rows: { [DSH_PROJCACHE_ROWS.title]: { val: 'DSH 原生标题' } } } }),
+  );
+
+  const both = snapshotOf(id, '可读标签');
+  check('两者都存在时 title 优先 title_hint',
+    both.title === '可读标签', JSON.stringify(both.title));
+  check('两者都存在时 title_source = title_hint',
+    both.title_source === 'title_hint', JSON.stringify(both.title_source));
+  check('两者都存在时 title_hint 原样返回',
+    both.title_hint === '可读标签', JSON.stringify(both.title_hint));
+  check('★ 两者都存在时 native_title 仍保留 DSH 原生标题',
+    both.native_title === 'DSH 原生标题', JSON.stringify(both.native_title));
+
+  const nativeOnly = snapshotOf(id, null);
+  check('title_hint 为 null 时 title 退回 native_title',
+    nativeOnly.title === 'DSH 原生标题', JSON.stringify(nativeOnly.title));
+  check('title_hint 为 null 时 title_source = native',
+    nativeOnly.title_source === 'native', JSON.stringify(nativeOnly.title_source));
+  check('title_hint 为 null 时 title_hint 字段仍为 null',
+    nativeOnly.title_hint === null, JSON.stringify(nativeOnly.title_hint));
+  check('title_hint 为 null 时 native_title 保留',
+    nativeOnly.native_title === 'DSH 原生标题', JSON.stringify(nativeOnly.native_title));
 }
 
 console.log('\n===== workspace & titles: passed ' + passed + ', failed ' + failed + ' =====');

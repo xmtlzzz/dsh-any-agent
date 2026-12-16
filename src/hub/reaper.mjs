@@ -4,12 +4,44 @@
 
 import { L } from '../lang.mjs';
 import { IDLE_TTL_MS, MAX_LIVE, MAX_RSS_MB } from '../config.mjs';
-import { refreshRssMap, validPid } from '../procstat.mjs';
+import { refreshRssMap, rssMb, validPid } from '../procstat.mjs';
 import { heartbeat as lockHeartbeat } from '../locks.mjs';
 import { recycleProcess } from '../conversation/lifecycle.mjs';
 import { cancelPendingApprovals } from '../conversation/approval.mjs';
 
 const now = () => Date.now();
+
+/**
+ * 全服务当前活进程的汇总（供 dsh_release / dsh_review(release=true) 复述）。
+ *
+ * 共享进程（DSH_MCP_SHARED_PROCESS=1）下多个会话可能挂在同一个 host pid 上：
+ * `live_remaining` 数会话，`live_hosts` 数 **唯一宿主**，RSS 每个 pid 只加一次。
+ * `rssMb` 只读缓存、不阻塞（过期时后台刷新），量不到按 0 计。
+ *
+ * @param {import('../hub.mjs').Hub} hub
+ * @returns {{ live_remaining: number, live_hosts: number, total_rss_mb: number }}
+ */
+export function liveProcessSummary(hub) {
+  let liveRemaining = 0;
+  /** @type {Set<any>} */
+  const hosts = new Set();
+  /** @type {Set<number>} */
+  const pids = new Set();
+  for (const c of hub.conversations.values()) {
+    const proc = c.proc;
+    if (!proc?.alive) continue;
+    liveRemaining += 1;
+    if (validPid(proc.pid)) {
+      pids.add(proc.pid);
+      hosts.add(`pid:${proc.pid}`);
+    } else {
+      hosts.add(proc);
+    }
+  }
+  let totalRss = 0;
+  for (const pid of pids) totalRss += rssMb(pid) ?? 0;
+  return { live_remaining: liveRemaining, live_hosts: hosts.size, total_rss_mb: totalRss };
+}
 
 /** 一个回收周期（永不 reject）。`refreshRss` / `maxRssMb` 供测试注入。
  * @param {import('../hub.mjs').Hub} hub
@@ -107,5 +139,11 @@ export async function releaseAll(hub, { force = false } = {}) {
     }
   }
   await hub.save();
-  return { released: released.length, conversations: released, skipped_busy: skippedBusy, failed };
+  return {
+    released: released.length,
+    conversations: released,
+    skipped_busy: skippedBusy,
+    failed,
+    ...liveProcessSummary(hub),
+  };
 }

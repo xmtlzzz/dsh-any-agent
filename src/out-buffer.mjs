@@ -80,21 +80,55 @@ export class OutBuffer {
   /**
    * 按修订号的游标式增量读。返回 `{entries, cursor, has_more, gap}`。
    * 条目被追加时会再次返回（调用方按 seq 替换全文）。
+   *
+   * @param {{cursor?: number, limit?: number, skipPrompt?: boolean, tail?: number|null}} [options]
+   *   - `skipPrompt`：不返回 `user` 条目（调用方自己的 prompt 不必回显）。
+   *   - `tail`：只取最后 N 条；给了它就跳过游标分页、直接从尾部开始，返回的
+   *     cursor 是当前最新修订号，后续增量读不会重读历史。
    */
-  read({ cursor = 0, limit = 200 } = {}) {
+  read({ cursor = 0, limit = 200, skipPrompt = false, tail = undefined } = {}) {
     const cur = Number.isFinite(cursor) && cursor > 0 ? cursor : 0;
     // limit 必须清洗：负数会被 slice 解释成“从头到尾少一条”，0 会让调用方原地空转。
     const n = Number.isFinite(limit) ? Math.max(1, Math.min(Math.floor(limit), MAX_OUT_ENTRIES)) : 200;
+    const wanted = (e) => !skipPrompt || e.kind !== 'user';
+
+    // tail：直接从尾部取最后 t 条，跳过游标分页。给了它就是要“最近的 N 条”，
+    // 所以即使游标落后也只看尾部；游标已经 >0 时仍尊重“只读游标之后”的增量语义。
+    if (Number.isFinite(tail) && tail >= 1) {
+      const t = Math.max(1, Math.min(Math.floor(tail), MAX_OUT_ENTRIES));
+      const afterCursor = cur > 0 ? this.entries.filter((e) => revOf(e) > cur) : this.entries;
+      const picked = afterCursor
+        .filter(wanted)
+        .sort((a, b) => a.seq - b.seq)
+        .slice(-t);
+      return {
+        entries: picked,
+        // ★ 跳到尾部后必须把游标推到最新修订号：否则下一次 dsh_read 会从头重读
+        //   历史/prompt。Math.max 保住调用方已有游标不倒退。
+        cursor: Math.max(cur, this.rev),
+        has_more: false,
+        gap: this.droppedRev > cur,
+      };
+    }
+
     // ★ 分页必须按**修订号**取，不能按数组顺序：工具条目的状态更新是原地替换并推进修订号，
     //   数组里靠前的条目可能比靠后的修订号更大（追加工具 A → 追加正文 → 更新 A）。按数组顺序
     //   切 limit 条、再拿最后一条的修订号当游标，就会越过没读到的正文，之后永远读不到它。
     //   按修订号升序取前 n 条，游标 = 本页最大修订号，于是"修订号 ≤ 游标"的条目一定都已返回。
-    const eligible = this.entries.filter((e) => revOf(e) > cur).sort((a, b) => revOf(a) - revOf(b));
+    // skipPrompt 必须在 slice 之前过滤：被跳过的 user 条目不能占用 limit 名额。
+    const eligible = this.entries.filter((e) => revOf(e) > cur && wanted(e)).sort((a, b) => revOf(a) - revOf(b));
     const page = eligible.slice(0, n);
+    let nextCursor = page.length ? revOf(page[page.length - 1]) : cur;
+    // 剩下的全是 user 条目时页为空；不推进游标调用方会永远卡在 cursor=0。
+    // 只在**没有可返回条目**时才越过它们，避免跳过还没分页到的工具/正文。
+    if (!page.length && skipPrompt) {
+      const skipped = this.entries.filter((e) => revOf(e) > cur && !wanted(e));
+      if (skipped.length) nextCursor = Math.max(...skipped.map((e) => revOf(e)));
+    }
     return {
       // 本页内部再按 seq 排回时间顺序，方便调用方直接展示。
       entries: page.slice().sort((a, b) => a.seq - b.seq),
-      cursor: page.length ? revOf(page[page.length - 1]) : cur,
+      cursor: nextCursor,
       has_more: eligible.length > page.length,
       /** 缓冲被环形覆盖、且被挤掉的条目里有游标之后的内容时为 true：你错过了中间一段。 */
       gap: this.droppedRev > cur,

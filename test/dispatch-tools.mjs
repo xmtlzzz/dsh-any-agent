@@ -601,8 +601,18 @@ console.log('\n[6b] DSH 版本档位与 npx 缓存识别');
     assert.equal(lvl('0.2.2-rc.1'), 'verified');
     assert.equal(dshVersionStatus('0.2.2-rc.1').status, 'ok');
   });
+  check('★ DSH 0.3.0-rc.2（全量实测过）→ verified/ok', () => {
+    assert.equal(lvl('0.3.0-rc.2'), 'verified');
+    assert.equal(dshVersionStatus('0.3.0-rc.2').status, 'ok');
+    assert.equal(lvl('0.3.0'), 'verified');
+  });
   check('★ 有全量实测记录的版本报告对应的 MCP 发布版本', () => {
-    for (const [version, release] of [['0.2.1-rc.5', '0.7.1'], ['0.2.2-rc.1', '0.5.x'], ['0.2.2-rc.3', '0.8.1']]) {
+    for (const [version, release] of [
+      ['0.2.1-rc.5', '0.7.1'],
+      ['0.2.2-rc.1', '0.5.x'],
+      ['0.2.2-rc.3', '0.8.1'],
+      ['0.3.0-rc.2', '0.8.7'],
+    ]) {
       const s = dshVersionStatus(version);
       assert.equal(s.rerun, true);
       assert.ok(s.note.includes(`已用 ${release} 跑过全量套件`));
@@ -624,13 +634,13 @@ console.log('\n[6b] DSH 版本档位与 npx 缓存识别');
       assert.ok(dshVersionStatus(v).noteEn, String(v));
     }
   });
-  check('★ 0.2.3-rc.1 → unverified/warn（rc 也算进 0.2.3）', () => {
-    assert.equal(lvl('0.2.3-rc.1'), 'unverified');
-    assert.equal(dshVersionStatus('0.2.3-rc.1').status, 'warn');
+  check('★ 0.3.1-rc.1 → unverified/warn（rc 也算进 0.3.1）', () => {
+    assert.equal(lvl('0.3.1-rc.1'), 'unverified');
+    assert.equal(dshVersionStatus('0.3.1-rc.1').status, 'warn');
   });
-  check('0.3.0 → unverified', () => assert.equal(lvl('0.3.0'), 'unverified'));
+  check('0.3.1 → unverified', () => assert.equal(lvl('0.3.1'), 'unverified'));
   check('unverified 的说明里写明已验证区间（不再写死“只覆盖到 0.1.x”）', () =>
-    assert.match(dshVersionStatus('0.3.0').note, /0\.1\.7 ~ 0\.2\.2/));
+    assert.match(dshVersionStatus('0.3.1').note, /0\.1\.7 ~ 0\.3\.0/));
   check('Windows npx 缓存路径被识别', () =>
     assert.ok(isNpxCachePath('C:\\Users\\a\\AppData\\Local\\npm-cache\\_npx\\abc\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js')));
   check('POSIX npx 缓存路径被识别', () =>

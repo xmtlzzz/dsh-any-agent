@@ -87,6 +87,9 @@ const OFFLINE = [
   'live-events.mjs',
   // live 查看端：归并 / 增量 tail / watch --once / dashboard 的 token 与 Host 校验。
   'live-view.mjs',
+  // wait 子命令：事件驱动等哨兵、all/any、审批唤醒、超时与 JSON 输出。
+  // 纯文件系统 + 子进程，不启动 Hub、不拉 DSH，不花 token。
+  'wait-cli.mjs',
   // GitHub Release 说明取自 CHANGELOG 的对应一节（release.yml 用它）。纯字符串处理。
   'release-notes.mjs',
   // 调用方审核：结果/哨兵带审核单，dsh_review 落盘并回写；重启后仍可审核。

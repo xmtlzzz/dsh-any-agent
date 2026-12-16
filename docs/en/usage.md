@@ -38,7 +38,15 @@ If the host cancels a blocking MCP request, the server stops waiting and sending
 
 **When approvals are set to `ask`**, use the wait commands in the receipt. They also watch an empty `.approval` file. On `CHECK_INBOX`, check `dsh_inbox`, resolve pending requests with `dsh_approval_decide` and resume waiting. Only `DONE` means the result file is ready. While waiting for a queued run, also check approvals for the active turn. If neither file appears, the command prompts an inbox check after half the approval timeout (150 seconds by default).
 
-Besides `run_id`, `wait=false` returns a **`sentinel_file`** path plus **`sentinel_file_posix`** (the Bash/MSYS form — use it directly; hand-converting Windows paths is the easiest way to make your waiter hang until timeout). When the turn ends — **whether it succeeds, fails, or is cancelled** — the service **atomically writes** a small file there containing the final `status`, `result` and the **review ticket** (`result.review`). So you neither poll nor block: **wait for that file with a background task in your own host (Claude/Codex); the moment it appears, you're woken up.**
+Besides `run_id`, `wait=false` returns a **`sentinel_file`** path, **`sentinel_file_posix`** (the Bash/MSYS form — use it directly; hand-converting Windows paths is the easiest way to make your waiter hang until timeout), and a cross-platform **`sentinel_wait_cli`** command. When the turn ends — **whether it succeeds, fails, or is cancelled** — the service **atomically writes** a small file there containing the final `status`, `result` (including per-turn changed files `diff_stat.turn_changed_entries`), and the **review ticket** (`result.review`). So you neither poll nor block: **wait with the cross-platform `dsh-any-agent wait` CLI (event-driven, supports multiple runs with `--mode all|any`, `--approval`, `--json`) or a background task in your host; the moment it lands, you're woken up.**
+
+```bash
+# Cross-platform event-driven wait (accepts file paths or <conversation_id>:<run_id> shorthands)
+dsh-any-agent wait <sentinel_1> <sentinel_2> --mode all --json
+dsh-any-agent wait <conv_id>:<run_id> --approval --json
+```
+
+Or wait with a Bash or PowerShell background task:
 
 ```bash
 # sent="$sentinel_file_posix"   ← copy it straight from the tool result
@@ -79,9 +87,9 @@ Design notes (especially under **concurrent multi-session** use):
 1. dsh_list(only_running=true)
      - … | id=448b239b… | 🔵 running (9s, tool=pwsh, 40 chars this turn) | cwd=…
      - … | id=33427096… | 🔵 running (8s, 34 chars this turn)        | cwd=…
-2. dsh_read(id,  cursor=0)      # read the first, note the cursor
-3. dsh_read(id2, cursor=0)      # switch to the second
-4. dsh_read(id,  cursor=<prev>) # switch back; entries that grew since <prev> reappear (match by seq)
+2. dsh_read(id,  cursor=0, skip_prompt=true)      # skip your own prompt echo; focus on tools/approvals/output
+3. dsh_read(id2, tail=10, skip_prompt=true)       # jump straight to the latest 10 entries and advance the cursor
+4. dsh_read(id,  cursor=<prev>, skip_prompt=true) # resume incrementally; entries that grew reappear (match by seq)
 ```
 
 ## 🌿 Workflow: editing the same repository as the caller (worktree isolation)

@@ -381,6 +381,161 @@ try {
     /title_hint/,
   );
   check('title_hint 超长被拒绝', true);
+
+  console.log('\n[13] 本轮增量展示与 dsh_review(release=true)');
+  {
+    const { renderReviewSection } = await import('../src/tool-render.mjs');
+    const deltaRun = completedRun('带本轮增量的任务', {
+      overrides: {
+        diff_stat: {
+          changed_files: 3,
+          entries: ['M src/a.mjs', 'M src/b.mjs', '?? tmp.txt'],
+          turn_changed_files: 3,
+          turn_changed_entries: ['M src/a.mjs', 'M src/b.mjs', '?? tmp.txt'],
+        },
+      },
+    });
+    const deltaGet = await handlers.dsh_get({ conversation_id: conv.id, run_id: deltaRun.run_id });
+    check(
+      'dsh_get 显示本轮改动文件',
+      /(本轮改动文件|Files changed this turn)/.test(deltaGet.text) && /M src\/a\.mjs/.test(deltaGet.text),
+      deltaGet.text.slice(-500),
+    );
+    const reviewBlock = renderReviewSection(deltaRun.result.review);
+    check('renderReviewSection 显示 changed_entries', /(变更|files)=\[M src\/a\.mjs/.test(reviewBlock), reviewBlock);
+    check(
+      '审核证据带 changed_entries（最多 12 条）',
+      Array.isArray(deltaRun.result.review.evidence.changed_entries) &&
+        deltaRun.result.review.evidence.changed_entries.length === 3,
+      JSON.stringify(deltaRun.result.review.evidence),
+    );
+
+    // 回合前仓库已有脏文件、本轮 0 改动（turn_changed_entries=[]）时，不得把旧脏文件误报成“本轮改动文件”。
+    const preDirtyNoChangeRun = completedRun('脏仓库但本轮无改动', {
+      overrides: {
+        workspace_changed: false,
+        diff_stat: {
+          changed_files: 2,
+          entries: ['M pre-existing-1.mjs', '?? pre-existing-2.txt'],
+          turn_changed_files: 0,
+          turn_changed_entries: [],
+        },
+      },
+    });
+    const preDirtyGet = await handlers.dsh_get({ conversation_id: conv.id, run_id: preDirtyNoChangeRun.run_id });
+    check(
+      '★ 脏仓库本轮 0 改动：不误报既有脏文件为本轮改动',
+      !/(本轮改动文件|Files changed this turn)/.test(preDirtyGet.text) &&
+        !('changed_entries' in preDirtyNoChangeRun.result.review.evidence),
+      JSON.stringify({ evidence: preDirtyNoChangeRun.result.review.evidence, tail: preDirtyGet.text.slice(-300) }),
+    );
+
+    // release=true：idle（进程活着）→ 关进程并报告剩余。
+    const idleRun = completedRun('release idle');
+    const idleProc = { alive: true, pid: process.pid, stop: async () => { idleProc.alive = false; return true; } };
+    conv.proc = idleProc;
+    const idleReview = await handlers.dsh_review({
+      conversation_id: conv.id,
+      run_id: idleRun.run_id,
+      verdict: 'pass',
+      notes: 'ok',
+      release: true,
+    });
+    check(
+      'idle: release=true 释放进程',
+      idleReview.structured.released === true && !idleReview.structured.release_skipped && conv.proc === null,
+      JSON.stringify(idleReview.structured),
+    );
+    check(
+      'idle: 返回剩余活进程与 RSS',
+      Number.isFinite(idleReview.structured.live_remaining) &&
+        Number.isFinite(idleReview.structured.live_hosts) &&
+        Number.isFinite(idleReview.structured.total_rss_mb),
+      JSON.stringify(idleReview.structured),
+    );
+    check('idle: 正文说明释放结果', /(已释放会话进程|Conversation process released)/.test(idleReview.text), idleReview.text.slice(-300));
+
+    // busy：审核成功，但因为正在跑回合而跳过释放。
+    const busyRun = completedRun('release busy');
+    const busyProc = { alive: true, pid: process.pid, stop: async () => true };
+    conv.proc = busyProc;
+    conv.busy = true;
+    const busyReview = await handlers.dsh_review({
+      conversation_id: conv.id,
+      run_id: busyRun.run_id,
+      verdict: 'pass',
+      notes: 'ok',
+      release: true,
+    });
+    check(
+      'busy: 审核成功但跳过释放',
+      busyReview.structured.released === false && busyReview.structured.release_skipped === 'busy' && conv.proc === busyProc,
+      JSON.stringify(busyReview.structured),
+    );
+    check('busy: 正文解释跳过原因', /(正在跑|忙|busy)/.test(busyReview.text), busyReview.text.slice(-300));
+    conv.busy = false;
+    conv.proc = null;
+
+    // detached：本来就没有进程。
+    const detachedRun = completedRun('release detached');
+    conv.proc = null;
+    const detachedReview = await handlers.dsh_review({
+      conversation_id: conv.id,
+      run_id: detachedRun.run_id,
+      verdict: 'pass',
+      notes: 'ok',
+      release: true,
+    });
+    check(
+      'detached: 报告 already_detached',
+      detachedReview.structured.released === false && detachedReview.structured.release_skipped === 'already_detached',
+      JSON.stringify(detachedReview.structured),
+    );
+    check(
+      'detached: 正文带剩余活进程与 RSS',
+      /(剩余活进程|Remaining live processes)/.test(detachedReview.text) && Number.isFinite(detachedReview.structured.total_rss_mb),
+      detachedReview.text.slice(-300),
+    );
+
+    // 省略 release 时结构不变（兼容现有调用方）。
+    const plainRun = completedRun('release omitted');
+    const plainReview = await handlers.dsh_review({
+      conversation_id: conv.id,
+      run_id: plainRun.run_id,
+      verdict: 'pass',
+      notes: 'ok',
+    });
+    check(
+      '未传 release 时 structured 不出现释放字段',
+      !('released' in plainReview.structured) && !('release_skipped' in plainReview.structured),
+      JSON.stringify(plainReview.structured),
+    );
+
+    // dsh_release：单会话与 all 都报告 live_remaining / total_rss_mb。
+    const singleConv = new Conversation({ id: 'review-release-single', cwd: root, permission: 'workspace-write' }, hub);
+    hub.conversations.set(singleConv.id, singleConv);
+    singleConv.proc = { alive: true, pid: process.pid, stop: async () => true };
+    const releasedOne = await handlers.dsh_release({ conversation_id: singleConv.id });
+    check(
+      'dsh_release 单会话返回 live_remaining/total_rss_mb',
+      releasedOne.structured.live_remaining === 0 && Number.isFinite(releasedOne.structured.total_rss_mb),
+      JSON.stringify(releasedOne.structured),
+    );
+    check('dsh_release 单会话正文带剩余活进程', /(剩余活进程|Remaining live processes)/.test(releasedOne.text), releasedOne.text.slice(-300));
+
+    const allConv = new Conversation({ id: 'review-release-all', cwd: root, permission: 'workspace-write' }, hub);
+    hub.conversations.set(allConv.id, allConv);
+    allConv.proc = { alive: true, pid: process.pid, stop: async () => true };
+    const releasedAll = await handlers.dsh_release({ all: true });
+    check(
+      'dsh_release all 返回 live_remaining/total_rss_mb',
+      Number.isFinite(releasedAll.structured.live_remaining) &&
+        Number.isFinite(releasedAll.structured.total_rss_mb) &&
+        Number.isFinite(releasedAll.structured.live_hosts),
+      JSON.stringify(releasedAll.structured),
+    );
+    check('dsh_release all 正文带剩余活进程', /(剩余活进程|Remaining live processes)/.test(releasedAll.text), releasedAll.text.slice(-300));
+  }
 } catch (e) {
   failCount++;
   console.log(`\n✗ 异常中断: ${e.message}\n${e.stack}`);

@@ -18,10 +18,10 @@ import { toolNameFromTitle } from './acp-session.mjs';
 import { rssMb } from './procstat.mjs';
 import { readConversationMeta } from './titles.mjs';
 import { forgottenPath, isForgotten } from './hub-store.mjs';
-import { liveClient, livePreview, withLiveClient } from './live.mjs';
+import { liveClient, livePreview, summarizeToolInput, withLiveClient } from './live.mjs';
 import { classifyHolder, writeMarker } from './locks.mjs';
 import { OutBuffer } from './out-buffer.mjs';
-import { ConversationLive } from './conversation-live.mjs';
+import { ConversationLive, extractToolError } from './conversation-live.mjs';
 import { RunLedger } from './run-ledger.mjs';
 import { decideApproval as decideApprovalFlow, handlePermissionRequest } from './conversation/approval.mjs';
 import { closeConversation, ensureAlive as ensureAliveFlow, takeover as takeoverFlow, verifyPermissionRecorded as verifyPermFlow } from './conversation/lifecycle.mjs';
@@ -32,6 +32,15 @@ export { formatReasoning };
 
 const now = () => Date.now();
 const ATTENTION_THRESHOLD_MS = 60_000;
+/** 工具跟踪 Map 的上限：跨回合 key 会累积，超过就丢最早的（每回合远达不到）。 */
+const TOOL_TRACE_MAX = 200;
+
+/** 压成单行并截断到 max 字符（超出用 … 收尾，总长仍 <= max）。 */
+const clipOneLine = (value, max) => {
+  if (typeof value !== 'string') return '';
+  const s = value.replace(/\s+/g, ' ').trim();
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+};
 
 export class Conversation {
   #lastChildStartedAt = null;
@@ -39,6 +48,8 @@ export class Conversation {
   #activity;
   #undispatched = null;
   #cancelBeforeDispatch = false;
+  /** 每个工具调用的运行期跟踪：`${turn}:${toolCallId}` → `{ startedAt, finishedAt, errorText, outText }`。 */
+  #toolTrace = new Map();
 
   constructor(state, hub) {
     this.id = state.id;
@@ -176,9 +187,12 @@ export class Conversation {
     }
     return {
       conversation_id: this.id,
-      title: nativeTitle ?? this.titleHint ?? null,
-      title_source: nativeTitle ? 'native' : this.titleHint ? 'title_hint' : null,
+      // 与 live-view 的约定一致：调用方给的 title_hint 优先，读起来比 DSH 截断的
+      // prompt 前缀更像标签；原生标题仍原样保留在 native_title 里。
+      title: this.titleHint || nativeTitle || null,
+      title_source: this.titleHint ? 'title_hint' : nativeTitle ? 'native' : null,
       title_hint: this.titleHint ?? null,
+      native_title: nativeTitle,
       cwd: this.cwd,
       permission: this.permission,
       review: this.review,
@@ -265,7 +279,18 @@ export class Conversation {
         c.tools.set(id, merged);
         if (c.answer) c.answerBreak = true;
         const label = merged.name ?? merged.title ?? id;
+        const toolKey = `${this.currentTurn}:${id}`;
+        let trace = this.#toolTrace.get(toolKey);
+        if (!trace) {
+          trace = { startedAt: now(), finishedAt: null, errorText: '', outText: null };
+          this.#toolTrace.set(toolKey, trace);
+          if (this.#toolTrace.size > TOOL_TRACE_MAX) {
+            const oldest = this.#toolTrace.keys().next().value;
+            if (oldest !== undefined) this.#toolTrace.delete(oldest);
+          }
+        }
         if (merged.status === 'completed' || merged.status === 'failed') {
+          if (trace.finishedAt === null) trace.finishedAt = now();
           if (this.currentToolId === id) {
             this.currentTool = null;
             this.currentToolId = null;
@@ -278,9 +303,31 @@ export class Conversation {
           }
           this.currentTool = label;
         }
-        const tag = merged.status ? ` [${merged.status}]` : '';
-        if (u.title !== undefined || u.status !== undefined || u.name !== undefined) {
-          this.pushOut('tool', `${label}${tag}`, { tool_call_id: id });
+        // outBuf 里是给人看的工具快照：输入预览 + 终态耗时 + 失败原因（都已脱敏）。
+        // 注意只读 merged → 复制成字符串，绝不把额外字段写回 c.tools（tools_used 契约要保持干净）。
+        // 终态时间和首次捕获的错误预览都会冻结，避免 DSH 重复推送空终态快照时刷掉错误或漂移耗时。
+        const elapsedMs = trace.finishedAt !== null ? Math.max(0, trace.finishedAt - trace.startedAt) : null;
+        const duration = elapsedMs !== null && elapsedMs >= 100 ? `${(elapsedMs / 1000).toFixed(1)}s` : '';
+        const preview = clipOneLine(summarizeToolInput(merged.input), 80);
+        if (merged.status === 'failed') {
+          const nextError = clipOneLine(extractToolError(u), 120);
+          if (nextError) trace.errorText = nextError;
+        }
+        const errorText = merged.status === 'failed' ? trace.errorText : '';
+        const base = preview ? `${label}(${preview})` : label;
+        let tag = '';
+        if (merged.status === 'failed') {
+          tag = `[failed${duration ? ` ${duration}` : ''}${errorText ? `: ${errorText}` : ''}]`;
+        } else if (merged.status) {
+          tag = `[${merged.status}${duration ? ` ${duration}` : ''}]`;
+        }
+        const text = tag ? `${base} ${tag}` : base;
+        const touched = u.title !== undefined || u.status !== undefined || u.name !== undefined
+          || u.rawInput !== undefined || u.rawOutput !== undefined || u.error !== undefined
+          || u.content !== undefined;
+        if (touched && trace.outText !== text) {
+          trace.outText = text;
+          this.pushOut('tool', text, { tool_call_id: id });
         }
         this.#activity.tool(id, merged, u);
         break;
@@ -335,8 +382,11 @@ export class Conversation {
     if (kind === 'text') this.turnOutChars += text?.length ?? 0;
   }
 
-  readOut({ cursor = 0, includeReasoning = false, limit = 200 } = {}) {
-    const page = this.outBuf.read({ cursor, limit });
+  /**
+   * @param {{cursor?: number, includeReasoning?: boolean, limit?: number, skipPrompt?: boolean, tail?: number|null}} [options]
+   */
+  readOut({ cursor = 0, includeReasoning = false, limit = 200, skipPrompt = false, tail = undefined } = {}) {
+    const page = this.outBuf.read({ cursor, limit, skipPrompt, tail });
     /** @type {Record<string, any>} */
     const res = {
       conversation_id: this.id,

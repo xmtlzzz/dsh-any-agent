@@ -2,7 +2,7 @@
 
 # 🧩 Compatibility matrix
 
-Verified standard ACP range is `0.1.7 ~ 0.2.2`.
+Verified standard ACP range is `0.1.7 ~ 0.3.0`.
 
 `dsh-any-agent` drives DSH through its ACP profile. Team mode uses experimental
 plugins or the session team mode, depending on the DSH version. Check this table before
@@ -12,6 +12,7 @@ upgrading DSH, and run `dsh_doctor` afterwards.
 
 | dsh-any-agent | DSH | Status | Notes |
 |---|---|---|---|
+| 0.8.7 | `0.3.0-rc.2` (desktop app) | ✅ Verified (offline suite, smoke) | On Windows against local desktop DSH 0.3.0-rc.2, all 43 offline suites (2,445 checks, including `test/smoke.mjs` 56/56) passed; run `--all` real-provider model suites before release. |
 | 0.8.1 | `0.2.2-rc.3` (desktop app) | ✅ Verified (full suite, upgrade) | On Windows (Node 22.19.0), all 42 offline suites (2,069 checks) passed, and 14 of 15 real-provider model suites passed on the first run with `concurrency` passing 31/31 on re-run (429 model checks total; optional `acceptance` skipped without IDA MCP). Real-provider in-place tarball upgrade from npm 0.8.0 also passed (result retrieval after reconnect, idempotent replay, and continuing the existing session). |
 | 0.7.9 | `0.2.2-rc.3` (desktop app) | ✅ Verified (standard ACP, upgrade) | On Windows, a roots-capable MCP client upgraded from npm 0.7.8 to the 0.7.9 tarball with a real provider. It retrieved the original result after reconnecting, continued the session and replayed both send and interject with the original key after deleting the old result file. Codex CLI also verified real-provider dispatch, background waiting and idempotent replay across connections using the candidate tarball. |
 | 0.7.8 | `0.2.2-rc.3` (desktop app) | ✅ Verified (standard ACP, upgrade) | On Windows, a roots-capable MCP client upgraded from npm 0.7.7 to the 0.7.8 tarball. With a real provider it retrieved the original answer after reconnecting, continued the same session, and replayed both send and interject requests with the original run ID after the old result file was removed. |
@@ -29,7 +30,7 @@ upgrading DSH, and run `dsh_doctor` afterwards.
 | 0.5.x | `0.1.7-rc.1` through `0.2.2-rc.1` | ✅ Verified | ACP and the experimental team tools are available. Enable team mode with `dsh-any-agent team on` |
 | 0.5.x | `0.1.5-rc.1` | ⚠️ Partial | ACP basics work; no team packages, so team mode stays off |
 | 0.5.x | `0.2.1-rc.5` – `0.2.2-rc.1` | ✅ Verified | Full suites run on 2026-11-06 (0.2.1-rc.5 from npm, 0.2.2-rc.1 on the desktop app's bundled runtime); from 0.2.2 DSH requires Node ≥ 24.9 |
-| 0.5.x | `0.2.3` or newer | ⚠️ Unverified | The ACP `session/*` surface may change; team packages must match the DSH version. Run `dsh_doctor` and the offline suite before upgrading |
+| 0.5.x | `0.3.1` or newer | ⚠️ Unverified | The ACP `session/*` surface may change; team packages must match the DSH version. Run `dsh_doctor` and the offline suite before upgrading |
 | 0.4.x | `0.1.7-rc.1` | ✅ Verified | Team mode was on by default at that time |
 | 0.4.x | `0.1.5-rc.1` | ⚠️ Partial | No team packages |
 
@@ -82,7 +83,7 @@ In an MCP client, call `dsh_doctor`. The heading distinguishes a clean result, w
 - `dsh_runtime`: whether the Node runtime used to launch DSH satisfies `engines.node`. From 0.7.6 onwards, an invalid `DSH_RUNTIME` path or confirmed incompatibility reports **fail**. A version that cannot be read reports **warn**;
 - `dsh_desktop`: the desktop app's version; **warn** when it differs from the DSH this server uses (both share the `~/.dsh` session store);
 - `dsh_candidates` lists alternative installations found by automatic discovery. When `DSH_BIN` overrides discovery, it identifies the effective path.
-- `dsh_version`: `verified` is ok. The note refers to full-suite testing; the table also records narrower checks such as the 0.7.2 installed package lifecycle. `partial` / `unsupported` / `unverified` (e.g. 0.2.3+) / unreadable are **warn**;
+- `dsh_version`: `verified` is ok. The note refers to full-suite testing; the table also records narrower checks such as the 0.7.2 installed package lifecycle. `partial` / `unsupported` / `unverified` (e.g. 0.3.1+) / unreadable are **warn**;
 - `registry_lock` reports the writer lock and its owner. `runs_dir` checks writes and hard links. `worktrees` warns above 500 MiB or when the size scan is incomplete.
 - `profile`: exists, drift, route source;
 - `daemon` reports the active runtime mode (`daemon`, `direct`, or fallback with the reason and log path). Multiple active resident daemons raise a warning with a `DSH_MCP_DAEMON_IGNORE_ENV` hint.

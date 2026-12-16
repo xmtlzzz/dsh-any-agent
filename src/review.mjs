@@ -159,6 +159,7 @@ export function buildReviewTicket({
   permission = null,
   pending = false,
 } = {}) {
+  /** @type {Record<string, any>} */
   const evidence = {
     stop_reason: result?.stop_reason ?? null,
     error: result?.error ? String(result.error).slice(0, 500) : null,
@@ -169,6 +170,15 @@ export function buildReviewTicket({
     auto_escalations: Number.isFinite(result?.auto_escalations_total) ? result.auto_escalations_total : null,
     elapsed_ms: result?.elapsed_ms ?? null,
   };
+  // 只在本轮确实有增量时出现：diff_stat=null（非 git / 快照关闭）时保持
+  // 既有 evidence 形状不变，test/contract.snapshot.json 才能零差异。
+  // 如果已经计算了 turn_changed_entries（即使为空数组），绝不回退到回合前已有的脏文件列表。
+  const changedEntries = Array.isArray(result?.diff_stat?.turn_changed_entries)
+    ? result.diff_stat.turn_changed_entries
+    : (result?.diff_stat?.entries ?? []);
+  if (Array.isArray(changedEntries) && changedEntries.length) {
+    evidence.changed_entries = changedEntries.slice(0, 12);
+  }
   return {
     review_id: reviewIdForRun(runId),
     mode,

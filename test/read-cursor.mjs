@@ -188,5 +188,131 @@ console.log('\n[8] 环形缓冲挤掉未读条目时 gap=true，挤掉的都已�
   check('游标已经越过所有被挤掉的条目 → gap=false', c8.readOut({ cursor: latest }).gap === false);
 }
 
+console.log('\n[9] skipPrompt：不回显调用方自己的 prompt');
+{
+  const c9 = new Conversation({ id: '00000000-0000-0000-0000-000000000009', cwd: process.cwd() }, hub);
+  c9.currentTurn = 1;
+  c9.pushOut('user', '做这件事');
+  c9.pushOut('text', '正在做');
+  c9.pushOut('text', '，马上好');
+  const visible = c9.readOut({ cursor: 0, skipPrompt: true });
+  check('skipPrompt 排除 user 条目',
+    visible.entries.length > 0 && visible.entries.every((e) => e.kind !== 'user'),
+    JSON.stringify(visible.entries.map((e) => e.kind)));
+  check('skipPrompt 不影响正文（合并后的全文仍在）',
+    visible.entries.some((e) => e.kind === 'text' && e.text === '正在做，马上好'),
+    JSON.stringify(visible.entries.map((e) => e.text)));
+  const full = c9.readOut({ cursor: 0 });
+  check('不传 skipPrompt 时行为完全不变（仍含 user）',
+    full.entries.some((e) => e.kind === 'user'), JSON.stringify(full.entries.map((e) => e.kind)));
+}
+
+console.log('\n[10] skipPrompt：只剩 user 条目时游标也要前进');
+{
+  const c10 = new Conversation({ id: '00000000-0000-0000-0000-000000000010', cwd: process.cwd() }, hub);
+  c10.currentTurn = 1;
+  c10.pushOut('user', '只有这一条 prompt');
+  const r = c10.readOut({ cursor: 0, skipPrompt: true });
+  check('★ 返回空页但游标推进到该 user 条目的修订号（不会卡在 cursor=0）',
+    r.entries.length === 0 && r.cursor === c10.outBuf.rev && r.cursor > 0, JSON.stringify(r));
+}
+
+console.log('\n[11] tail：直接从尾部取最后 N 条');
+{
+  const c11 = new Conversation({ id: '00000000-0000-0000-0000-000000000011', cwd: process.cwd() }, hub);
+  for (let i = 1; i <= 6; i++) {
+    c11.currentTurn = i;
+    c11.pushOut('text', `line${i}`); // 不同回合 → 各自独立条目（同回合 text 会合并）
+  }
+  const t3 = c11.readOut({ cursor: 0, tail: 3 });
+  check('tail=3 只返回最后 3 条',
+    t3.entries.map((e) => e.text).join('|') === 'line4|line5|line6',
+    JSON.stringify(t3.entries.map((e) => e.text)));
+  check('tail 结果按 seq 时间顺序、has_more=false',
+    t3.entries.every((e, i, a) => i === 0 || e.seq > a[i - 1].seq) && t3.has_more === false,
+    JSON.stringify(t3));
+  check('tail 游标停在最新修订号（可直接续读）', t3.cursor === c11.outBuf.rev, `${t3.cursor} vs ${c11.outBuf.rev}`);
+  const mid = c11.readOut({ cursor: 0, limit: 4 });
+  const after = c11.readOut({ cursor: mid.cursor, tail: 2 });
+  check('tail + cursor>0 只看游标之后的最后 2 条',
+    after.entries.map((e) => e.text).join('|') === 'line5|line6',
+    JSON.stringify(after.entries.map((e) => e.text)));
+  const noTail = c11.readOut({ cursor: 0, limit: 2, tail: 0 });
+  check('tail=0 不启用 tail（保持原分页语义）',
+    noTail.entries.length === 2 && noTail.has_more === true, JSON.stringify(noTail));
+}
+
+console.log('\n[12] tail + skipPrompt，以及 tail 游标的增量续读');
+{
+  const c12 = new Conversation({ id: '00000000-0000-0000-0000-000000000012', cwd: process.cwd() }, hub);
+  c12.currentTurn = 1;
+  c12.pushOut('user', 'p1');
+  c12.pushOut('text', 'a');
+  c12.currentTurn = 2;
+  c12.pushOut('user', 'p2');
+  c12.pushOut('text', 'b');
+  c12.currentTurn = 3;
+  c12.pushOut('user', 'p3');
+  const tail2 = c12.readOut({ cursor: 0, tail: 2, skipPrompt: true });
+  check('tail + skipPrompt：先滤掉 user 再取最后 2 条',
+    tail2.entries.map((e) => `${e.kind}:${e.text}`).join('|') === 'text:a|text:b',
+    JSON.stringify(tail2.entries.map((e) => `${e.kind}:${e.text}`)));
+  c12.currentTurn = 4;
+  c12.pushOut('text', 'c');
+  const next = c12.readOut({ cursor: tail2.cursor, skipPrompt: true });
+  check('★ 用 tail 返回的 cursor 续读：只拿到新正文，不重读 prompt/历史',
+    next.entries.length === 1 && next.entries[0].text === 'c' && next.entries.every((e) => e.kind !== 'user'),
+    JSON.stringify(next.entries));
+}
+
+console.log('\n[13] onUpdate 工具摘要：带脱敏输入/错误预览，且重复终态快照不覆盖错误或刷 rev');
+{
+  const c13 = new Conversation({ id: '00000000-0000-0000-0000-000000000013', cwd: process.cwd() }, hub);
+  c13.currentTurn = 1;
+  c13.collector = { answer: '', answerBreak: false, reasoning: '', reasoningChunks: 0, reasoningStartedAt: 0, tools: new Map(), otherUpdates: [] };
+  c13.onUpdate({
+    update: {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'tc-obs-1',
+      name: 'shell',
+      status: 'in_progress',
+      rawInput: { command: 'curl -H "Authorization: Bearer SECRET_TOKEN_999" https://example.test' },
+    },
+  });
+  const step1 = c13.readOut({ cursor: 0 });
+  const toolLine1 = step1.entries.find((e) => e.kind === 'tool')?.text ?? '';
+  check('工具行包含脱敏后的输入预览（不含明文 token）',
+    toolLine1.includes('shell(') && toolLine1.includes('[in_progress]') && !toolLine1.includes('SECRET_TOKEN_999'),
+    toolLine1);
+
+  c13.onUpdate({
+    update: {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tc-obs-1',
+      status: 'failed',
+      rawOutput: { stderr: 'exit 1: token=LEAKED_ERR_999\nsecond line' },
+    },
+  });
+  const step2 = c13.readOut({ cursor: step1.cursor });
+  const toolLine2 = step2.entries.find((e) => e.kind === 'tool')?.text ?? '';
+  check('失败工具行包含脱敏后的首行错误预览',
+    toolLine2.includes('[failed') && toolLine2.includes('exit 1:') && !toolLine2.includes('LEAKED_ERR_999') && !toolLine2.includes('second line'),
+    toolLine2);
+
+  // DSH 重复推送不含 rawOutput 的 failed 快照时，不得擦掉错误预览也不得空推 rev。
+  c13.onUpdate({
+    update: {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tc-obs-1',
+      status: 'failed',
+    },
+  });
+  const step3 = c13.readOut({ cursor: step2.cursor });
+  const finalLine = c13.readOut({ cursor: 0 }).entries.find((e) => e.kind === 'tool')?.text ?? '';
+  check('★ 重复终态快照不覆盖既有错误预览、不产生空增量',
+    step3.entries.length === 0 && finalLine === toolLine2,
+    JSON.stringify({ step3, finalLine, toolLine2 }));
+}
+
 console.log(`\n===== 读游标回归：通过 ${pass}，失败 ${fail} =====`);
 process.exit(fail ? 1 : 0);

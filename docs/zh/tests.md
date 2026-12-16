@@ -52,22 +52,23 @@ npm run docs:counts:check # 只检查文档与报告是否一致，不一致 exi
 | `shared-host` | 57 | **共享进程宿主**：通知/审批按 `sessionId` 路由、未知会话审批一律取消、进程退出扇出所有挂载会话、最后一个会话 detach 才停进程；**默认开启且 `=0` 可关闭**（空串按未设置处理）；共享会话可读取原生和实验团队配置；`takeover` 杀共享进程前的连坐检查；RSS 读取；**回收器选中会话之后、刷新 RSS 期间它开跑了回合（或刚用过），就不再停它**（不花 token） |
 | `shared-process` | 8（无 DSH 时 skip） | **共享进程真机验证**：同 `(cwd, permission)` 的两个会话落在同一个 PID、关一个不影响另一个、全部关闭后宿主清空且 PID 退出（需要本机 DSH，`--all` 时运行） |
 | `resume-retry` | 72 | **冷启动 resume 超时重试**（用 `test/fake-acp.mjs` 当 DSH，共享进程与 `DSH_MCP_SHARED_PROCESS=0` 各跑一遍）：第一次 `session/resume` 没回话 → 在新进程上重试一次（旧子进程已退出、写锁登记指向新进程）；一直没回话 → 恰好重试一次后如实报错，不留僵尸子进程与登记；撞写锁、invalid params 一律**不**重试；`AcpProcess` 超时错误带 `code=ACP_TIMEOUT` 与 `method`；共享宿主上还挂着别的会话时不重试（不花 token） |
-| `dispatch-tools` | 112（非 Windows 108） | **派发面**：旧工作区缺失时仍能全局探测磁盘会话、`dsh_inbox` 跨会话汇总待决审批、`client_run_id` 幂等命中与淘汰、队列 list/update/promote/remove（remove 写 cancelled 哨兵）、`dsh_get(max_chars)` 同时压缩 text 与 structured（正文截断、工具输入只留 `input_chars`，`max_chars=0` 仍返回全文）、`dsh_doctor` 的 DSH 版本档位（含桌面版 0.2.2-rc.3 实测记录，0.2.3+ 未验证）与 npx 缓存识别、PowerShell 哨兵等待命令的转义与真机执行、哨兵**读取**命令（`-Encoding UTF8`，在 Windows PowerShell 5.1 下正确解析中文；真机执行仅 Windows）、审计只记元数据不记正文、`dsh_doctor` 关键检查项；队列提优后按实际启动顺序取最新回合；有回合在跑时，`dsh_status` 与不带 `run_id` 的 `dsh_get` 取的是正在跑的那个，后面排队的、排队后被取消的回合不会顶替它；DSH 不带工具名时，像标识符的 title（`pwsh`）补成 `tools_used[].name`，描述性的 title 不算，DSH 给的 name 优先（不花 token） |
-| `read-cursor` | 27 | **`dsh_read` 游标语义**：追加到已读条目里的文本必须再次返回（修订号游标，按 `seq` 替换全文）；**每个工具调用各占一条**、状态更新原地替换（以前会拼成一条、只剩第一个工具的 id）；空回合的开始/结束仍是两条；**`answer` 里被工具调用隔开的正文之间补空行**（以前首尾相接）；`limit` 钳到 1..500，`0`/负数不会空转或丢尾（不花 token） |
+| `dispatch-tools` | 113（非 Windows 109） | **派发面**：旧工作区缺失时仍能全局探测磁盘会话、`dsh_inbox` 跨会话汇总待决审批、`client_run_id` 幂等命中与淘汰、队列 list/update/promote/remove（remove 写 cancelled 哨兵）、`dsh_get(max_chars)` 同时压缩 text 与 structured（正文截断、工具输入只留 `input_chars`，`max_chars=0` 仍返回全文）、`dsh_doctor` 的 DSH 版本档位（含桌面版 0.2.2-rc.3 与 0.3.0-rc.2 实测记录，0.3.1+ 未验证）与 npx 缓存识别、PowerShell 哨兵等待命令的转义与真机执行、哨兵**读取**命令（`-Encoding UTF8`，在 Windows PowerShell 5.1 下正确解析中文；真机执行仅 Windows）、审计只记元数据不记正文、`dsh_doctor` 关键检查项；队列提优后按实际启动顺序取最新回合；有回合在跑时，`dsh_status` 与不带 `run_id` 的 `dsh_get` 取的是正在跑的那个，后面排队的、排队后被取消的回合不会顶替它；DSH 不带工具名时，像标识符的 title（`pwsh`）补成 `tools_used[].name`，描述性的 title 不算，DSH 给的 name 优先（不花 token） |
+| `wait-cli` | 29 | **跨平台哨兵等待 CLI（`dsh-any-agent wait`）**：参数与目标解析（`--mode all|any`、`--timeout`、`--approval`、`--json`、`<conv>:<run>` 简写与 Windows 盘符路径）、已存在哨兵立即返回、事件驱动延迟原子写入、半成品 JSON 不误判、待决审批 `.approval` 唤醒、超时与退出码（0/1/2）及中英文帮助（不花 token） |
+| `read-cursor` | 41 | **`dsh_read` 游标语义**：追加到已读条目里的文本必须再次返回（修订号游标，按 `seq` 替换全文）；**每个工具调用各占一条**、状态更新原地替换（附脱敏输入预览、终态耗时与首行错误预览，重复终态快照不覆盖错误）；空回合的开始/结束仍是两条；**`answer` 里被工具调用隔开的正文之间补空行**；`skipPrompt` 过滤 `user` 回显且不卡游标、`tail` 直取最近 N 条并推进游标；`limit` 钳到 1..500（不花 token） |
 | `line-decoder` | 7 | **UTF-8 行分帧**：MCP/ACP 的 chunk 边界不能把中文/emoji 截成 U+FFFD；覆盖逐字节、任意 chunk、CRLF 与 EOF 残留（不花 token） |
 | `progress` | 18 | **MCP 进度通知**：调用带 `progressToken` 时阻塞中的 `tools/call` 定时回报；不带 token 不发、progress 递增、响应之后不再发、工具抛错同样停下、消息只有时长/工具名/字数（不花 token） |
 | `sentinel-redaction` | 67 | 思考内容默认省略，显式保留时会做凭据脱敏。套件检查布尔标记 `thinking_omitted`，答复、错误、标题和工具输入的脱敏，以及 `DSH_MCP_SENTINEL_TOOL_INPUTS=0` 时省略工具输入和自动放行的命令预览。 |
 | `live-events` | 56 | **live 事件流写入侧**：假 hub + 假 ACP 进程跑完整回合；事件序列与字段、工具只在状态变化时写、思考内容不落盘、预览脱敏、`meta`/`off` 级别、写失败不影响派活、ask 审批裁决、失败/排队/取消/forget；一个进程服务几个客户端时事件记在发起调用的客户端名下，排队的回合由别的客户端的回合带起来时仍记在发起排队的客户端名下。排队回合等待上一轮收尾，两轮分别按自己的基线统计 token（不花 token） |
 | `live-view` | 118 | **live 查看端**：按字节切行（不切坏中文）、调用链归并、写者退出显示中断、增量 tail（半行、轮转时尚未读取的事件、目录删除）、`watch --once` 走 bin 入口、`dashboard` 的 token / Host / 只读校验与 SSE（不花 token） |
 | `release-notes` | 12 | **Release 说明**：从 CHANGELOG 取对应一节（`1.1.1` 不误匹配 `1.1.10`、到链接定义区为止）、空节与缺失版本直接报错、附安装命令与 compare 链接、命令行退出码（不花 token） |
-| `review` | 73 | **调用方审核**：默认 `advisory` 审核单带清单 + 证据 + `dsh_review` 入口；`dsh_review` 把裁决落盘并回写内存 run 与哨兵；`fail`/`partial` 必须给理由；未完成/未知 run 被拒绝；重启后仍可凭哨兵审核；队列与 `client_run_id` 重放收据也带审核单；审核记录与哨兵共享 TTL；理由、预览、证据**与清单项**都凭据脱敏；**路径穿越 id 在触盘前就被拒绝**（不花 token） |
+| `review` | 89 | **调用方审核**：默认 `advisory` 审核单带清单 + 证据（含本轮增量 `changed_entries`、不误报回合前既有脏文件）+ `dsh_review` 入口；`dsh_review` 把裁决落盘并回写内存 run 与哨兵，并支持可选 `release=true` 顺手释放空闲会话（忙/已退出安全跳过）；`dsh_release` 汇总剩余活进程、宿主数与总 RSS；`fail`/`partial` 必须给理由；未完成/未知 run 被拒绝；重启后仍可凭哨兵审核；队列与 `client_run_id` 重放收据也带审核单；审核记录与哨兵共享 TTL；理由、预览、证据**与清单项**都凭据脱敏；**路径穿越 id 在触盘前就被拒绝**（不花 token） |
 | `forget-tombstone` | 30 | **`forget` 是终态**：`release(forget=true)` 写墓碑，按 id 查询明确失败并给出恢复路径，列表不再展示；删除墓碑后回到常规“未知会话”路径（不花 token） |
 | `bootstrap-profile` | 50 | **首启 profile 在零依赖发布形态下可用**：内置 YAML 子集解析器复制路由、剥掉 `apiKey`/`headers`/字面密钥、绝不写 `defaultPreset`、幂等；覆盖新版原生团队 profile 迁移、旧版实验模式及手写文件保留（不花 token） |
 | `workspace-safety` | 42 | **数据丢失边界**：`isTempPath` 按路径分段（`tmpdir()+'Suffix'`、`/tmpfoo` 都不算临时目录）、坏 `workspace.json` 绝不覆盖、会话根不可读时绝不清空 `sessionIds`、自动清理只删测试造的会话（不花 token） |
 | `residue-purge` | 164 | **测试残留清理**（沙箱 `DSH_HOME`，不花 token）：一个测试会话的每种产物（会话日志、投影缓存、工作区登记/archived/pinned、墓碑、注册表条目、元数据、哨兵、审核、锁登记）都被清掉；**非测试会话逐字节不变**（点名也删不掉）；子会话级联、`roots` 限定、干跑零写入、坏文件 fail-closed、路径穿越、旧版扁平目录必须有证据才清、各真机套件都接上了收尾 |
 | `permission-adopt` | 28 | **不无声提权**：接管没有权限记录的外部会话时 fail-closed 到 `read-only`；记录为 `read-only` 的会话不能被侧车提升；运行期回读记录与请求不一致会失败（不花 token） |
 | `state-safety` | 63 | **状态/哨兵/锁目录**：默认在 `$DSH_HOME/.dsh-any-agent`、启动时清理已退出写者的工作区锁暂存目录、目录不可写时启动明确失败、哨兵写失败返回 `null` + `sentinel_error`、非法数值落安全侧。并发回归覆盖注册表同步与异步写入、持续权限错误、心跳暂不可读、收据读取期间发布哨兵以及单个目录消失后的过期清理（不花 token） |
-| `workspace-snapshot` | 33 | **工作区快照与宿主进程查询**：覆盖全量文件指纹、异步快照、快照和 worktree 跳过工作区同名 Git，以及启动时间和 RSS 查询跳过当前目录的同名程序（临时 Git 仓库，不花 token） |
+| `workspace-snapshot` | 43 | **工作区快照、本轮增量与宿主进程查询**：覆盖全量文件指纹、`diffWorkspaceSnapshots` 本轮逐路径增量（含非枚举 `_pathDigests` 与回退集合比较）、异步快照、快照和 worktree 跳过工作区同名 Git，以及启动时间和 RSS 查询跳过当前目录的同名程序（临时 Git 仓库，不花 token） |
 | `setup` | 104 | **注册 CLI**：预览不写盘、`--repair` 更新启动路径并保留原设置、`--remove` 只摘自己那条、没装客户端算跳过不算失败、Codex TOML 段往返、默认写入 `DSH_MCP_DAEMON=1` 且 `--no-daemon` 写 `0`（不带显式开关重跑时保留既有设置）、以及把写进配置里的命令真的拉起一次并要求应答 `initialize`（不花 token）。**不会调用 `claude mcp get`** —— 那个 CLI 会整体回写 `~/.claude.json` |
 | `removal-scope` | 61 | **注销只动自己那条**：给一份装着别的 MCP 服务器、顶层 Codex 设置和 Zed 兄弟设置的配置，注册再注销，断言其余每个值逐字节不变；删一个从没写过的东西 = 无写入、无报错（不花 token） |
 | `config-safety` | 459（无客户端配置时 458） | **0.3 这条线的核心性质**，逐客户端验证：预览后文件逐字节不变且不产生 `.bak`；注册再注销后其余条目逐字节还原、键顺序不变、顶层键不丢；4 空格 / 2 空格缩进、单行 JSON、无末尾换行、CRLF、UTF-8 BOM 都能在写入后保留；坏 JSON 与只读文件被拒绝且原文件无损；第二次 `--yes` 空跑不新增备份；每个 `.bak-dsh-<时间戳>` 只出现一次且内容等于写入前字节；PATH 上有 `claude` 也绝不调用（不花 token） |
@@ -75,7 +76,7 @@ npm run docs:counts:check # 只检查文档与报告是否一致，不一致 exi
 | `commit-script` | 26 | 提交信息走 stdin，绝不落临时文件让 `git add -A` 卷进发布提交（不花 token） |
 | `test-counts` | 92 | **检查数同步**：套件输出解析（中英文汇总行、整套 skip、`✓`/`✗` 兜底、`[report]` 环境标注）、报告拼装、「主数字（其它环境的数字）」单元格往返、对中英文文档与 `tests.yml` 的重写、`--check` 差异与 `--portable`、模型套件数字不动、失败的报告被拒绝（不花 token） |
 | `roots` | 18 | 不传 `cwd` 时通过 MCP roots 取客户端当前项目；不支持 roots 的客户端得到可操作的报错（不花 token） |
-| `workspace-titles` | 19（TEMP 在家目录外时 18，区分大小写且 TEMP 在家目录外时 17） | 家目录**与文件系统根目录**当工作区都会在 DSH 启动前被拦住；`title_hint` 与 DSH 自动标题分开返回（不花 token） |
+| `workspace-titles` | 29（TEMP 在家目录外时 28，区分大小写且 TEMP 在家目录外时 27） | 家目录**与文件系统根目录**当工作区都会在 DSH 启动前被拦住；`title_hint` 优先作为展示标题、`native_title` 保留 DSH 自动标题（不花 token） |
 | `package-check` | 16 | `files` 白名单、零运行时和开发依赖、Node 下限、bin shebang（不花 token） |
 | `lint` | 23 | **静态检查 `npm run lint` 自身的回归**：在临时目录造一棵有问题的树，逐条断言语法错、导入路径不存在 / 大小写不一致、具名导出不存在（含 `export { x } from`、`await import()` 解构、`node:` 内置模块）、未使用导入与模块循环依赖都会报；写法刁钻但合法的树（模板字符串里的用法、正则里的引号、`export *`）零误报；并断言本仓库自己是 lint 干净的（不花 token） |
 | `i18n-en` | 45 | **英文模式（`DSH_MCP_LANG=en`）回归**：基础参数/路径校验、`resolveDsh`、`applySessionConfig`（含结构化 `failedKeys` 解耦）、`OutBuffer`、`RunLedger`、`yaml-lite`、`workspace`/`bootstrap`、写锁提示、`Hub`/`Conversation` 报错与 `setup`/`restore` CLI 在英文模式下零中文泄露（不花 token） |
@@ -94,13 +95,13 @@ npm run docs:counts:check # 只检查文档与报告是否一致，不一致 exi
 > **2026-11-06**：`node test/run.mjs` 现在**跑完全部套件**再在末尾列出所有失败项（`--bail` 恢复遇错即停）—— 以前 `timeout.mjs` 一条过时断言就让后面 11 个真机套件全部没跑。需要模型的套件已对桌面版自带运行时上的 DSH 0.2.2-rc.1 全量重跑。
 
 <!-- counts:begin (generated by scripts/sync-test-counts.mjs; do not edit by hand) -->
-**`node test/run.mjs` 在本机（Windows，没有 DSH，8/10 个客户端配置 fixture）跑了 42 个离线套件、2369 项检查，全部通过。**表中带括号的数字随环境变化（有没有 DSH、哪个平台、文件系统是否区分大小写、本机装了几个客户端配置），套件总数也随之变化；这一行记录的是上次同步所用报告的环境。
+**`node test/run.mjs` 在本机（Windows，装了 DSH，6/10 个客户端配置 fixture）跑了 43 个离线套件、2445 项检查，全部通过。**表中带括号的数字随环境变化（有没有 DSH、哪个平台、文件系统是否区分大小写、本机装了几个客户端配置），套件总数也随之变化；这一行记录的是上次同步所用报告的环境。
 
-其中 **699 项属于客户端注册器套件**（`setup` 104、`removal-scope` 61、`config-safety` 459、`real-configs` 75）—— 0.3 的活其实都在这里。
+其中 **681 项属于客户端注册器套件**（`setup` 104、`removal-scope` 61、`config-safety` 459、`real-configs` 57）—— 0.3 的活其实都在这里。
 
 需要模型的套件（`boundary` 46、`integration` 30、`async` 21、`sentinel` 36、`timeout` 40、`lock` 80、`multi` 19、`list` 17、`permission` 11、`shared-process` 8、`cycle` 36、`concurrency` 31、`capability` 22、`workspace-effect` 24、`acceptance` 36、`reasoning-check` 8）名义合计 **465 项**；有 DSH 时 `smoke` 还会多跑 14 项会话段。它们要可用的 DSH 与 provider，发版前请自己重跑一遍：`node test/run.mjs --all`。`acceptance` 在没有 IDA MCP（`mcp__ida__*`）时会明确 **skip**；`shared-process` 没有 DSH 时也会 skip。
 
-> 三个总数是刻意分开的：本机 `node test/run.mjs`（2369）、CI 离线 job（名义 Linux/macOS 2287，Windows 2293；hosted runner 没有 DSH 也没有客户端 fixture，`smoke` 跳过会话段、`real-configs` 整体跳过）、需要模型的集合（名义 465）。数字取各套件自己打印的汇总，由 `npm run docs:counts` 从报告写回，不在这里手抄；不要把一个数字套到另一个 runner 上。
+> 三个总数是刻意分开的：本机 `node test/run.mjs`（2445）、CI 离线 job（名义 Linux/macOS 2367，Windows 2373；hosted runner 没有 DSH 也没有客户端 fixture，`smoke` 跳过会话段、`real-configs` 整体跳过）、需要模型的集合（名义 465）。数字取各套件自己打印的汇总，由 `npm run docs:counts` 从报告写回，不在这里手抄；不要把一个数字套到另一个 runner 上。
 <!-- counts:end -->
 
 ### 🔢 改了测试之后：检查数是算出来的

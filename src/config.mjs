@@ -50,9 +50,14 @@ export function resolveDshBin() {
 export const DSH_COMPAT = Object.freeze({
   partialMin: '0.1.5-0',
   verifiedMin: '0.1.7-0',
-  verifiedBelow: '0.2.3-0',
-  verifiedLabel: '0.1.7 ~ 0.2.2',
-  fullSuiteRuns: Object.freeze({ '0.2.1-rc.5': '0.7.1', '0.2.2-rc.1': '0.5.x', '0.2.2-rc.3': '0.8.1' }),
+  verifiedBelow: '0.3.1-0',
+  verifiedLabel: '0.1.7 ~ 0.3.0',
+  fullSuiteRuns: Object.freeze({
+    '0.2.1-rc.5': '0.7.1',
+    '0.2.2-rc.1': '0.5.x',
+    '0.2.2-rc.3': '0.8.1',
+    '0.3.0-rc.2': '0.8.7',
+  }),
 });
 
 /**
@@ -419,6 +424,14 @@ export const WATCHDOG_AFTER_MS = positiveOrOff(numEnv('DSH_MCP_WATCHDOG_AFTER_MS
 export const STALL_MS = positiveOrOff(numEnv('DSH_MCP_STALL_MS', 10 * 60 * 1000));
 export const TURN_MAX_MS = positiveOrOff(numEnv('DSH_MCP_TURN_MAX_MS', 2 * 60 * 60 * 1000));
 export const WATCHDOG_GRACE_MS = Math.max(0, Math.min(60_000, numEnv('DSH_MCP_WATCHDOG_GRACE_MS', 5000)));
+
+/**
+ * 后台等待哨兵与 `dsh-any-agent wait --timeout` 的默认上限（秒）：回合总时长上限 + 5 分钟。
+ *
+ * 看门狗到点会取消回合并照常写哨兵，进程半路退出也会补写"已中断"哨兵，所以正常情况下哨兵一定先到。
+ * 总时长上限关掉（`DSH_MCP_TURN_MAX_MS=0`）时退回 35 分钟兜底，与工具收据里的等待命令一致。
+ */
+export const SENTINEL_WAIT_SEC = TURN_MAX_MS > 0 ? Math.ceil(TURN_MAX_MS / 1000) + 300 : 2100;
 
 /**
  * 常驻进程模式（见 daemon.mjs），默认关。

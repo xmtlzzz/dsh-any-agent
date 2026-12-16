@@ -4,7 +4,8 @@ import { escalationOf } from './approval-policy.mjs';
 import { emitLive, livePreview, liveSettings, summarizeToolInput } from './live.mjs';
 import { readConversationMeta } from './titles.mjs';
 
-function extractToolError(rawUpdate) {
+/** 从工具更新的 content/rawOutput/error 里提一行脱敏错误预览；给 live 事件和 outBuf 共用。 */
+export function extractToolError(rawUpdate) {
   const firstLine = (value) => typeof value === 'string' ? value.trimStart().split(/\r\n?|\n/, 1)[0] : '';
   if (Array.isArray(rawUpdate?.content)) {
     for (const block of rawUpdate.content) {

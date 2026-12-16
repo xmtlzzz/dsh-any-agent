@@ -12,7 +12,7 @@ import {
 } from '../config.mjs';
 import { watchdogTickMs, watchdogVerdict } from '../watchdog.mjs';
 import { normalizeReviewMode } from '../review.mjs';
-import { gitStatus, sameWorkspaceSnapshot } from '../git-snapshot.mjs';
+import { diffWorkspaceSnapshots, gitStatus, sameWorkspaceSnapshot } from '../git-snapshot.mjs';
 import { attachReview, terminalResult } from '../run-result.mjs';
 import { isForgotten } from '../hub-store.mjs';
 import { cancelPendingApprovals } from './approval.mjs';
@@ -244,7 +244,15 @@ async function finalizeTurnBody(conv, ctx, { runRecord, c, before, t0, reasoning
 
     if (!isForgotten(conv.id)) activity.finishUsage(runRecord.run_id, { flush: true });
     result.workspace_changed = !sameWorkspaceSnapshot(before, after);
-    result.diff_stat = after;
+    if (after) {
+      const delta = diffWorkspaceSnapshots(before, after);
+      result.diff_stat = delta
+        ? { ...after, turn_changed_files: delta.changed_files, turn_changed_entries: delta.entries }
+        : after;
+    } else {
+      // 非 git 目录 / DSH_MCP_GIT_STATUS=0：保持 null（contract 快照依赖这一点）。
+      result.diff_stat = null;
+    }
     result.elapsed_ms = now() - t0;
     withReview(result);
     runRecord.ended_at = now();

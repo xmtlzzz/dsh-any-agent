@@ -38,7 +38,15 @@ MCP 工具调用是**阻塞**的，所以 `dsh_send` **默认就不阻塞**（`w
 
 **审批策略为 `ask` 时**，使用回执中的等待命令，同时监听完成文件和空的 `.approval` 提醒文件。收到 `CHECK_INBOX` 就查 `dsh_inbox`、用 `dsh_approval_decide` 裁决并继续等待；`DONE` 表示结果文件可读。排队回合也要留意当前执行回合的审批。 如果一直没有文件出现，等待命令会在审批时限的一半时提醒检查一次，默认 150 秒。
 
-`wait=false` 除了 `run_id`，还会返回 **`sentinel_file`**（哨兵文件路径）以及 **`sentinel_file_posix`**（Bash/MSYS 形式，**直接用它，不要手工转换**——转错了等待任务会一直挂到超时）。回合结束时——**无论成功、失败还是被取消**——本服务都会往这个路径**原子写出**一个含最终 `status`、`result` 与**审核单**（`result.review`）的小文件。于是你不用轮询、也不用傻等：**用你自己宿主（Claude/Codex）的后台任务等这个文件出现即可，文件一到就会唤醒你。**
+`wait=false` 除了 `run_id`，还会返回 **`sentinel_file`**（哨兵文件路径）、**`sentinel_file_posix`**（Bash/MSYS 形式，**直接用它，不要手工转换**——转错了等待任务会一直挂到超时）以及跨平台等待命令 **`sentinel_wait_cli`**。回合结束时——**无论成功、失败还是被取消**——本服务都会往这个路径**原子写出**一个含最终 `status`、`result`（含本轮增量改动 `diff_stat.turn_changed_entries`）与**审核单**（`result.review`）的小文件。于是你不用轮询、也不用傻等：**用跨平台 CLI `dsh-any-agent wait`（事件驱动、支持一次等多个 run 与 `--mode all|any` / `--approval` / `--json`）或宿主后台任务等它出现即可，文件一到就会唤醒你。**
+
+```bash
+# 跨平台事件驱动等待（支持直接路径或 <conversation_id>:<run_id> 简写，多路并发推荐）
+dsh-any-agent wait <sentinel_1> <sentinel_2> --mode all --json
+dsh-any-agent wait <conv_id>:<run_id> --approval --json
+```
+
+也可以直接用 Bash 或 PowerShell 后台任务等哨兵：
 
 ```bash
 # sent="$sentinel_file_posix"   ← 直接用工具返回里那个字段
@@ -79,9 +87,9 @@ while(-not (Test-Path -LiteralPath $f)){ if((Get-Date) -gt $dl){ 'TIMEOUT'; exit
 1. dsh_list(only_running=true)
      - … | id=448b239b… | 🔵进行中(已跑9s, 工具=pwsh, 本轮输出=40字) | cwd=…
      - … | id=33427096… | 🔵进行中(已跑8s, 本轮输出=34字)        | cwd=…
-2. dsh_read(id,  cursor=0)      # 读第一个，记下 cursor
-3. dsh_read(id2, cursor=0)      # 切到第二个
-4. dsh_read(id,  cursor=<上次>) # 切回来；上次之后被追加过的条目会再次出现（按 seq 替换全文）
+2. dsh_read(id,  cursor=0, skip_prompt=true)      # 跳过自己的 prompt 回显，只看工具/审批/正文
+3. dsh_read(id2, tail=10, skip_prompt=true)       # 直跳尾部看最近 10 条，并把游标推到最新
+4. dsh_read(id,  cursor=<上次>, skip_prompt=true) # 切回来增量续读；被追加过的条目会再次出现（按 seq 替换全文）
 ```
 
 ## 🌿 用法：和调用方同时改同一个仓库（worktree 隔离）

@@ -6,6 +6,7 @@ import { L } from '../lang.mjs';
 import { sanitizeApprovalContext } from '../redact.mjs';
 import { approvalContext, pickOption } from '../acp-session.mjs';
 import { MAX_AUTO_APPROVALS_KEPT, approvalDecision, autoApprovalSummary, escalationOf } from '../approval-policy.mjs';
+import { summarizeToolInput } from '../live.mjs';
 
 const now = () => Date.now();
 
@@ -14,6 +15,7 @@ export function cancelPendingApprovals(conv, by, activity = undefined) {
     conv.pendingApprovals.delete(id);
     try { pending.resolve({ outcome: { outcome: 'cancelled' } }); } catch {}
     activity?.approvalDecided(id, by, null, 'cancelled');
+    conv.pushOut?.('approval', `cancelled(${id}): ${by}`);
   }
 }
 
@@ -46,6 +48,8 @@ export async function handlePermissionRequest(conv, ctx, params) {
   const desc = sanitizeApprovalContext(
     String(toolCall.title ?? toolCall.name ?? toolCall.toolCallId ?? L('未知操作', 'unknown operation')),
   );
+  const preview = summarizeToolInput(toolCall.rawInput ?? toolCall.input ?? null);
+  const summary = (label) => `${label}: ${desc}${preview ? ` (${preview})` : ''}`;
   const allowId = pickOption(options, 'allow');
   const rejectId = pickOption(options, 'reject');
   const liveApproval = (mode, extra) => activity.approvalRequested(toolCall, desc, mode, extra);
@@ -57,12 +61,14 @@ export async function handlePermissionRequest(conv, ctx, params) {
     const readOnly = conv.permission === 'read-only';
     hub.log.info(`[conv ${conv.id}] ${readOnly ? 'read-only 强制拒绝审批' : '审批拒绝'}: ${desc}`);
     liveApproval(readOnly ? 'read-only-deny' : 'auto-deny');
+    conv.pushOut('approval', summary(readOnly ? 'read-only-deny' : 'auto-deny'));
     return reject();
   }
   if (decision === 'allow') {
     hub.log.info(`[conv ${conv.id}] 审批放行: ${desc}`);
     if (allowId) recordAutoApproval(conv, params, toolCall, desc, options);
     liveApproval('auto-allow');
+    conv.pushOut('approval', summary('auto-allow'));
     return allowId
       ? { outcome: { outcome: 'selected', optionId: allowId } }
       : { outcome: { outcome: 'cancelled' } };
@@ -72,11 +78,13 @@ export async function handlePermissionRequest(conv, ctx, params) {
   const runId = conv.currentRun?.run_id;
   hub.log.info(`[conv ${conv.id}] 审批待裁决: ${approvalId}`);
   liveApproval('ask', { approval_id: approvalId });
+  conv.pushOut('approval', summary(`pending(${approvalId})`));
   return await new Promise((resolve) => {
     const timer = setTimeout(() => {
       if (conv.pendingApprovals.delete(approvalId)) {
         hub.log.info(`[conv ${conv.id}] 审批 ${approvalId} 超时，按拒绝处理`);
         activity.approvalDecided(approvalId, 'timeout', 'reject', 'cancelled');
+        conv.pushOut('approval', `timeout(${approvalId}): cancelled`);
         resolve({ outcome: { outcome: 'cancelled' } });
       }
     }, hub.approvalTimeoutMs);
@@ -111,6 +119,7 @@ export function decideApproval(conv, ctx, approvalId, decision) {
   const effective = chosen ? 'selected' : 'cancelled';
   p.resolve(chosen ? { outcome: { outcome: 'selected', optionId: chosen } } : { outcome: { outcome: 'cancelled' } });
   activity.approvalDecided(approvalId, 'caller', decision, effective);
+  conv.pushOut('approval', `decided(${approvalId}): ${decision} (${effective})`);
   return {
     approval_id: approvalId,
     decision,
