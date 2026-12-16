@@ -12,6 +12,13 @@
 
 ## [Unreleased]
 
+## [0.8.7] — 2026-12-16
+
+- 新增零依赖跨平台子命令 `dsh-any-agent wait <target...> [--mode all|any] [--timeout <sec>] [--approval] [--json]`，基于 `fs.watch` 事件驱动与低频轮询兜底等待单个或多个并发哨兵（支持直接路径与 `<conversation_id>:<run_id>` 简写，不启动 Hub、不碰写锁），并在保持 15 个 MCP 工具面不变的前提下将 `sentinel_wait_cli` 写入后台回执（Windows 上优先展示 CLI 与 PowerShell 命令，最后保留 Git Bash 兜底）。
+- 增强 `dsh_read` 与运行期可观测性：新增可选参数 `skip_prompt`（跳过 `kind=user` 提示回显且纯 prompt 缓冲不卡游标）与 `tail`（直跳最近 N 条并推进游标）；在 `OutBuffer` 的工具条目中附带脱敏后的输入预览、终态耗时（≥100ms）与失败首行错误预览（重复终态快照冻结耗时与错误不覆盖），并记录精简脱敏的审批生命周期事件（`auto-deny` / `read-only-deny` / `auto-allow` / `pending` / `decided` / `timeout` / `cancelled`）。
+- 优化多会话展示、本轮改动定位与释放体验：`Conversation.snapshot()` 改为优先展示调用方 `title_hint`（与实时看板一致）并保留 `native_title` 与 `title_source`；新增单回合 Git 逐路径增量（`diffWorkspaceSnapshots` → `diff_stat.turn_changed_files` / `turn_changed_entries`，展示在 `dsh_get`、回合结果与审核证据中，不误报回合前既有脏文件）；`dsh_release` 汇报全局 `live_remaining` / `live_hosts` / 按唯一 PID 去重的 `total_rss_mb`；`dsh_review` 新增可选 `release: true`，记下裁决后自动释放空闲会话进程（忙或已脱离时安全跳过）。
+- 完成 Windows 桌面版 DSH `0.3.0-rc.2` 兼容性实测验证（`DSH_COMPAT` 扩展至 `0.1.7 ~ 0.3.0`，43 个离线套件共 2445 项含 `test/smoke.mjs` 56/56 全过），更新契约快照（仅新增 3 个向后兼容的可选参数）并同步中英文文档、官网内容与测试计数。
+
 ## [0.8.6] — 2026-12-07
 
 - 升级只读实时看板：新增带稳定步号（`#1`、`#2`…）的回合时间线、紧凑总览条（超过 40 步自动归并成 40 段严重度色块并配热点按钮与 `#步号` 跳转框）、单任务聚焦视图（`#conv=...&run=...&step=N&view=task`）、单回合与整会话无 token 离线 HTML 快照导出（`GET /export` 与 `dashboard --export <conv>`）、失败工具内联首行脱敏错误摘要（`error_preview`）、卡住/待关注诊断（待审批、单工具运行 ≥60s、写者异常退出）、复制链接确认提示，以及 **在 DSH 中定位** 检查器面板（工作区、DSH 原生标题、一键复制 DSH 搜索词与 `dsh tui --resume` 命令、轨迹轮次与筛选词、实时写锁提示）。
@@ -1338,7 +1345,8 @@
 - DSH profile 故意仍然叫 `dsh-mcp`，`DSH_MCP_*` 环境变量和 `# dsh-mcp:managed` 标记行也一样。这些都是已经落盘的
   标识符：改名会让现有的 profile、会话和客户端配置失联。产品名变了，磁盘上的契约没变。见 README 的常见问题。
 
-[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.6...HEAD
+[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.7...HEAD
+[0.8.7]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.6...v0.8.7
 [0.8.6]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.5...v0.8.6
 [0.8.5]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.3...v0.8.4

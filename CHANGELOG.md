@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.7] — 2026-12-16
+
+- Added the zero-dependency cross-platform `dsh-any-agent wait <target...> [--mode all|any] [--timeout <sec>] [--approval] [--json]` CLI subcommand for event-driven sentinel waiting (`fs.watch` + low-frequency fallback) across one or many concurrent runs (supporting direct paths and `<conversation_id>:<run_id>` shorthands without booting Hub or touching write locks), and surfaced `sentinel_wait_cli` first in background receipts (prioritizing CLI and PowerShell on Windows before the Git Bash fallback) while keeping the 15-tool MCP surface unchanged.
+- Enhanced `dsh_read` and runtime observability: added optional `skip_prompt` (omits `kind=user` echoes without stalling the cursor) and `tail` (jumps to the latest N matching entries and advances the cursor), enriched `OutBuffer` tool lines with redacted input previews, terminal durations (≥100 ms), and first-line failure error previews (frozen across duplicate terminal snapshots), and recorded concise redacted approval lifecycle events (`auto-deny` / `read-only-deny` / `auto-allow` / `pending` / `decided` / `timeout` / `cancelled`) in `OutBuffer`.
+- Prioritized caller `title_hint` as `title` in `Conversation.snapshot()` (matching the live viewer) while preserving DSH's auto-generated title in `native_title` and reporting `title_source`, added per-turn Git workspace deltas (`diffWorkspaceSnapshots` → `diff_stat.turn_changed_files` / `turn_changed_entries`, surfaced in `dsh_get`, `renderSendResult`, and review evidence without leaking pre-existing dirty files), reported global `live_remaining` / `live_hosts` / deduplicated `total_rss_mb` on `dsh_release`, and added optional `release: true` to `dsh_review` to free idle sessions atomically after recording a verdict.
+- Verified compatibility with local Windows desktop DSH `0.3.0-rc.2` (extending `DSH_COMPAT` to `0.1.7 ~ 0.3.0` with 43 offline suites / 2,445 checks including live `test/smoke.mjs` 56/56), updated `test/contract.snapshot.json` (3 additive optional params only), and synchronized bilingual documentation, website FAQ/inspector entries, and test counts.
+
 ## [0.8.6] — 2026-12-07
 
 - Upgraded the live read-only dashboard with numbered per-run timelines (`#1`, `#2`, …), compact overview strips (auto-bucketing runs over 40 steps into 40 severity-colored bins with clickable hotspot chips and a `#step` jump box), single-task focus view (`#conv=...&run=...&step=N&view=task`), token-free offline HTML snapshot exports for single runs and whole conversations (`GET /export` and `dashboard --export <conv>`), inline redacted first-line error previews (`error_preview`) for failed tools, stuck/attention diagnostics (pending approvals, tools running ≥60s, interrupted writers), copy-link confirmation toasts, and a **Locate in DSH** inspector panel (workspace, native DSH title, copyable DSH Search excerpt, `dsh tui --resume` command, Trajectory turn/filter clues, and live write-lock guidance).
@@ -1811,7 +1818,8 @@ First public release, published to npm as [`dsh-any-agent`](https://www.npmjs.co
   profiles, sessions and client configs. The product name changed; the on-disk
   contract did not. See the README FAQ.
 
-[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.6...HEAD
+[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.7...HEAD
+[0.8.7]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.6...v0.8.7
 [0.8.6]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.5...v0.8.6
 [0.8.5]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.3...v0.8.4
