@@ -601,9 +601,11 @@ console.log('\n[6b] DSH 版本档位与 npx 缓存识别');
     assert.equal(lvl('0.2.2-rc.1'), 'verified');
     assert.equal(dshVersionStatus('0.2.2-rc.1').status, 'ok');
   });
-  check('★ DSH 0.3.0-rc.2（全量实测过）→ verified/ok', () => {
-    assert.equal(lvl('0.3.0-rc.2'), 'verified');
-    assert.equal(dshVersionStatus('0.3.0-rc.2').status, 'ok');
+  check('★ DSH 0.3.0-rc.2 / 0.3.0-rc.3（全量实测过）→ verified/ok', () => {
+    for (const v of ['0.3.0-rc.2', '0.3.0-rc.3']) {
+      assert.equal(lvl(v), 'verified');
+      assert.equal(dshVersionStatus(v).status, 'ok');
+    }
     assert.equal(lvl('0.3.0'), 'verified');
   });
   check('★ 有全量实测记录的版本报告对应的 MCP 发布版本', () => {
@@ -612,6 +614,7 @@ console.log('\n[6b] DSH 版本档位与 npx 缓存识别');
       ['0.2.2-rc.1', '0.5.x'],
       ['0.2.2-rc.3', '0.8.1'],
       ['0.3.0-rc.2', '0.8.7'],
+      ['0.3.0-rc.3', '0.8.7'],
     ]) {
       const s = dshVersionStatus(version);
       assert.equal(s.rerun, true);

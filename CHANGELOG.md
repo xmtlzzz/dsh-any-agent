@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Verified compatibility with local Windows desktop DSH `0.3.0-rc.3`: all 43 offline suites (2,445 checks, including `test/smoke.mjs` 56/56) passed, and `DSH_COMPAT` now records the rc.3 full-suite run under 0.8.7. Real-provider model suites could not complete in this check because the provider account returned HTTP 402 (insufficient funds).
+
 ## [0.8.7] — 2026-12-16
 
 - Added the zero-dependency cross-platform `dsh-any-agent wait <target...> [--mode all|any] [--timeout <sec>] [--approval] [--json]` CLI subcommand for event-driven sentinel waiting (`fs.watch` + low-frequency fallback) across one or many concurrent runs (supporting direct paths and `<conversation_id>:<run_id>` shorthands without booting Hub or touching write locks), and surfaced `sentinel_wait_cli` first in background receipts (prioritizing CLI and PowerShell on Windows before the Git Bash fallback) while keeping the 15-tool MCP surface unchanged.

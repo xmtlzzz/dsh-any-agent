@@ -12,6 +12,8 @@
 
 ## [Unreleased]
 
+- 完成 Windows 桌面版 DSH `0.3.0-rc.3` 兼容性实测验证：43 个离线套件（2445 项，含 `test/smoke.mjs` 56/56）全部通过，`DSH_COMPAT` 记录 0.8.7 在 0.3.0-rc.3 上的全量套件运行。真机模型套件本次因 provider 账户余额不足返回 HTTP 402 未能完成。
+
 ## [0.8.7] — 2026-12-16
 
 - 新增零依赖跨平台子命令 `dsh-any-agent wait <target...> [--mode all|any] [--timeout <sec>] [--approval] [--json]`，基于 `fs.watch` 事件驱动与低频轮询兜底等待单个或多个并发哨兵（支持直接路径与 `<conversation_id>:<run_id>` 简写，不启动 Hub、不碰写锁），并在保持 15 个 MCP 工具面不变的前提下将 `sentinel_wait_cli` 写入后台回执（Windows 上优先展示 CLI 与 PowerShell 命令，最后保留 Git Bash 兜底）。
