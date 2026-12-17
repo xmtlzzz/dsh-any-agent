@@ -14,6 +14,7 @@ npm version patch --no-git-tag-version
 #      - 文末链接区：[Unreleased] 改成 compare/vx.y.z...HEAD，并加一行 [x.y.z]: …/compare/v上一版...vx.y.z
 #    CHANGELOG.zh.md 照样改一遍（同一个版本标题、同样的文末链接，内容是中文译文）；
 #    两份的版本标题或链接对不上时 check:release 会失败
+#    并在 website/src/releases.mjs 数组开头补本版本的中英文简要说明（首页默认展示最近 4 个版本，website/test/site.test.mjs 会校验）
 
 # 2. 本地跑一遍静态检查与离线套件（和 CI 相同，不花 token、不需要 DSH）
 npm run lint

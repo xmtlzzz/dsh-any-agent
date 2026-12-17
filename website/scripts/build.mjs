@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { syncDocs } from './sync-docs.mjs';
+import { RELEASES, RECENT_RELEASE_LIMIT } from '../src/releases.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist'), assets = join(dist, 'assets');
@@ -63,6 +64,32 @@ const pkg = JSON.parse(await readFile(join(root, '../package.json'), 'utf8'));
 const themeScript = "try{var t=localStorage.getItem('dsh-theme');if(t!=='light'&&t!=='dark')t=localStorage.getItem('starlight-theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t;}catch(e){}";
 const themeHash = `'sha256-${base64(themeScript)}'`;
 
+const escapeHtml = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const inlineMarkup = value => escapeHtml(value).replace(/`([^`]+)`/g, '<code>$1</code>');
+
+/** Render the homepage's brief release timeline (newest first, capped at RECENT_RELEASE_LIMIT). */
+function renderReleases(lang, limit = RECENT_RELEASE_LIMIT) {
+  return RELEASES.slice(0, limit).map((release, index) => {
+    const copy = release[lang];
+    const latest = index === 0;
+    const badge = latest ? `<span class="latest-badge">${lang === 'en' ? 'Latest' : '最新'}</span>` : '';
+    const highlights = copy.highlights.map(item => `<li>${inlineMarkup(item)}</li>`).join('');
+    const tags = release.tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('');
+    return [
+      `<article class="release${latest ? ' is-latest' : ''}">`,
+      '  <div class="release-marker" aria-hidden="true"></div>',
+      '  <div class="release-head">',
+      `    <div class="release-version"><span>${escapeHtml(release.version)}</span>${badge}</div>`,
+      `    <time datetime="${escapeHtml(release.date)}">${escapeHtml(release.date)}</time>`,
+      '  </div>',
+      `  <p class="release-summary">${inlineMarkup(copy.summary)}</p>`,
+      `  <ul class="release-list">${highlights}</ul>`,
+      `  <div class="release-tags">${tags}</div>`,
+      '</article>',
+    ].join('\n');
+  }).join('\n');
+}
+
 function render(template, lang) {
   const pageURL = lang === 'en' ? `${origin}/en/` : `${origin}/`;
   const canonical = origin ? `<link rel="canonical" href="${pageURL}">` : '';
@@ -75,6 +102,7 @@ function render(template, lang) {
     APP: `/assets/${appName}`,
     HERO: `/assets/${heroName}`,
     DASHBOARD: `/assets/${lang === 'en' ? dashboardEnName : dashboardZhName}`,
+    RELEASES: renderReleases(lang),
     ICON: `/assets/${faviconName}`,
     VIDEO: `/assets/${promoName}`,
     VIDEO_POSTER: `/assets/${promoPosterName}`,

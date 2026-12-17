@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
+import { RECENT_RELEASE_LIMIT, RELEASES } from '../src/releases.mjs';
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), '../dist');
 const html = await readFile(resolve(dist, 'index.html'), 'utf8');
 const enHtml = await readFile(resolve(dist, 'en/index.html'), 'utf8');
@@ -217,4 +218,39 @@ test('Single-client setup (--only), interactive 15-tool inspector, and repair co
   assert.doesNotMatch(app, /(?:^|[^$])\$\('\[data-(?:only-client|copy|jump-config|scenario|client|job|config)\]'\)\.forEach/m);
   assert.match(app, /TOOL_INFO/);
   assert.match(app, /\$\$\('\.tool-chip'\)\.forEach/);
+});
+
+test('Homepage recent-releases timeline shows at most the latest four CHANGELOG releases', async () => {
+  assert.equal(RECENT_RELEASE_LIMIT, 4);
+  for (const release of RELEASES) {
+    assert.match(release.version, /^\d+\.\d+\.\d+$/);
+    assert.match(release.date, /^\d{4}-\d{2}-\d{2}$/);
+    for (const locale of ['zh', 'en']) {
+      assert.ok(release[locale].summary.trim().length > 0, `${release.version} ${locale} summary`);
+      assert.ok(release[locale].highlights.length >= 2, `${release.version} ${locale} highlights`);
+    }
+  }
+  for (const [locale, file, page] of [['zh', '../../CHANGELOG.zh.md', html], ['en', '../../CHANGELOG.md', enHtml]]) {
+    const changelog = await readFile(resolve(dist, file), 'utf8');
+    const latest = [...changelog.matchAll(/^## \[(\d+\.\d+\.\d+)\] — (\d{4}-\d{2}-\d{2})/gm)].slice(0, RECENT_RELEASE_LIMIT);
+    assert.equal(latest.length, 4);
+    const section = /<section class="releases-section wrap" id="releases"[\s\S]*?<\/section>/.exec(page);
+    assert.ok(section, 'releases section exists');
+    const articles = [...section[0].matchAll(/<article class="release( is-latest)?">\n([\s\S]*?)\n<\/article>/g)];
+    assert.equal(articles.length, latest.length, `${locale} release count`);
+    assert.ok(articles.length <= RECENT_RELEASE_LIMIT, 'at most four releases by default');
+    latest.forEach((match, i) => {
+      assert.ok(articles[i][2].includes(`<span>${match[1]}</span>`), `${locale} shows ${match[1]}`);
+      assert.ok(articles[i][2].includes(`<time datetime="${match[2]}">${match[2]}</time>`), `${locale} ${match[1]} date`);
+      assert.ok(articles[i][2].includes('<p class="release-summary">'), `${locale} ${match[1]} summary`);
+      assert.ok((articles[i][2].match(/<li>/g) ?? []).length >= 2, `${locale} ${match[1]} highlights`);
+    });
+    assert.match(articles[0][0], /is-latest/);
+    assert.match(articles[0][2], /class="latest-badge"/);
+    for (const article of articles.slice(1)) assert.doesNotMatch(article[0], /is-latest/);
+    assert.doesNotMatch(section[0], /\{\{/);
+    assert.match(section[0], locale === 'zh' ? /href="\/docs\/changelog\/"/ : /href="\/docs\/en\/changelog\/"/);
+  }
+  assert.match(html, /href="#releases"/);
+  assert.match(enHtml, /href="#releases"/);
 });

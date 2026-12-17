@@ -13,6 +13,7 @@ npm version patch --no-git-tag-version
 #      - link block at the bottom: [Unreleased] → compare/vx.y.z...HEAD, plus [x.y.z]: …/compare/vprevious...vx.y.z
 #    Make the same change in CHANGELOG.zh.md (same version heading and links, Chinese text);
 #    check:release fails when the two disagree on headings or links
+#    Also prepend this version's bilingual brief summary to website/src/releases.mjs (homepage shows the latest 4 versions; website/test/site.test.mjs checks it)
 
 # 2. Run the static checks and offline suites locally (same set as CI, no tokens, no DSH needed for most).
 npm run lint

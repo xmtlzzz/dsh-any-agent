@@ -14,3 +14,30 @@
 .install-single p{font-size:11px;color:var(--faint);margin:8px 0 0;line-height:1.65}
 .install-single p code,.install-card-note code{color:var(--ink)}
 @media(max-width:540px){.install-single{padding:15px 14px 0}.install-single p{font-size:10px}.only-chips button{font-size:9px;padding:3px 6px}}
+
+/* Recent releases timeline (homepage) */
+.releases-section{padding:0 0 84px;scroll-margin-top:90px}
+.release-timeline{position:relative;max-width:980px;margin-top:4px;padding-left:34px}
+.release-timeline::before{content:"";position:absolute;left:7px;top:10px;bottom:24px;width:1px;background:var(--line)}
+.release{position:relative;padding:0 0 28px 8px;margin-bottom:26px;border-bottom:1px solid var(--line)}
+.release:last-child{margin-bottom:0;padding-bottom:4px;border-bottom:0}
+.release-marker{position:absolute;left:-34px;top:9px;width:15px;height:15px;border:3px solid var(--bg);border-radius:50%;background:var(--faint);box-shadow:0 0 0 1px var(--line)}
+.release.is-latest .release-marker{background:var(--accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent),0 0 0 5px color-mix(in srgb,var(--accent) 10%,transparent),0 0 22px color-mix(in srgb,var(--accent) 45%,transparent)}
+.release-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.release-version{display:flex;align-items:center;gap:8px;color:var(--ink);font-family:"SFMono-Regular",Consolas,"Liberation Mono","Microsoft YaHei",monospace;font-size:19px;font-weight:650;letter-spacing:-.3px}
+.latest-badge{padding:2px 7px;border:1px solid color-mix(in srgb,var(--accent) 36%,transparent);border-radius:999px;background:var(--accent-tint);color:var(--accent);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:10px;font-weight:600;letter-spacing:0}
+.release time{color:var(--faint);font-family:"SFMono-Regular",Consolas,monospace;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.release-summary{max-width:780px;margin-top:8px;color:var(--muted);font-size:13px;line-height:1.85;text-wrap:pretty}
+.release-summary code{color:var(--ink);background:var(--surface);padding:0 4px;border-radius:4px;font-size:12px}
+.release-list{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px;margin:14px 0 0;padding:0;list-style:none}
+.release-list li{position:relative;padding-left:14px;color:var(--faint);font-size:12px;line-height:1.75}
+.release-list li::before{content:"";position:absolute;left:0;top:.72em;width:4px;height:4px;border-radius:1px;background:var(--faint)}
+.release.is-latest .release-list li::before{background:var(--accent)}
+.release-list code{color:var(--ink);background:var(--surface);padding:0 4px;border-radius:4px;font-size:11px}
+.release-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:14px}
+.release-tags span{padding:2px 7px;border:1px solid var(--line);border-radius:4px;color:var(--faint);font-family:"SFMono-Regular",Consolas,monospace;font-size:10px;line-height:1.5}
+.releases-section .section-heading>p a{color:var(--accent);text-decoration:underline;text-underline-offset:3px;font-weight:500}
+.release-more{margin-top:24px}
+@media(max-width:760px){.releases-section{padding:0 0 56px}.release-timeline{padding-left:26px}.release-timeline::before{left:6px}.release-marker{left:-26px;width:13px;height:13px}.release{padding-bottom:22px;margin-bottom:22px}.release-head{gap:10px}.release-list{grid-template-columns:1fr;gap:5px}.release-summary{font-size:12px}.release-list li{font-size:11px}.release time{font-size:10px}}
+@media(max-width:540px){.release-head{flex-direction:column;align-items:flex-start;gap:3px}.release-version{font-size:17px}.release-more{margin-top:18px}}
+

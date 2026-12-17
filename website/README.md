@@ -25,6 +25,8 @@ npm run build
 
 `dist/` 是可独立托管的静态产物；构建从 `../docs/brand/header.jpg` 复制品牌图。页面在运行时从 npm latest 读取版本号（失败时回退 GitHub release/tag），构建不再把版本写死进页面；`src/release.mjs` 负责同步，`src/_headers` 的 CSP `connect-src` 放行这些端点。JS/CSS 使用内容哈希文件名。
 
+首页的「近期版本更新」时间线由 `scripts/build.mjs` 从 `src/releases.mjs` 渲染，默认最多展示 `RECENT_RELEASE_LIMIT`（4）个最近发布版本及其中英文简要说明，并链接到完整更新日志。发新版时在 `src/releases.mjs` 数组开头补一条（中英文 summary + highlights）；`test/site.test.mjs` 会校验展示的版本与 `CHANGELOG.md` / `CHANGELOG.zh.md` 最近 4 个发布版本一致。
+
 ## Cloudflare Workers 部署
 
 使用 Cloudflare Workers Static Assets，外加一个只接管 `/api/stars` 与 `/api/version` 的小 Worker（`src/worker.mjs`，`wrangler.jsonc` 的 `run_worker_first` 只列了 `/api/*`，其余路径直接走静态资源）。`/api/stars` 在边缘缓存 10 分钟、过期时先回最近一次成功值并后台刷新；`/api/version` 在边缘缓存 3 分钟、过期时先同步刷新（总超时 2 秒内依次查 npm / GitHub），仅当上游都不可达时才回退最近一次成功值并标 `stale: true`，同时向客户端返回 `Cache-Control: no-store` 避免被 Zone 默认 Browser Cache TTL 放大，这样页面既不受访客 IP 频控和直连超时影响，也不会把冷门 PoP 的历史旧版本长期锁在浏览器里；页面拿不到边缘端点时（纯静态托管、本地预览）退回直连 npm / GitHub。不需要数据库或后台服务；可选地用 `npx wrangler@4.125.0 secret put GITHUB_TOKEN` 配一个不带任何权限的 GitHub token，把边缘的额度提到每小时 5000 次。已有 Wrangler 登录时：
@@ -62,6 +64,7 @@ Cloudflare Workers Git 集成可将根目录设为 `website`，构建命令设�
 - English page: `src/index.en.html`
 - 视觉样式：`src/style.css`
 - 演示场景与状态：`src/demo.mjs`
+- 首页版本更新简要说明：`src/releases.mjs`（默认展示最近 4 个版本）
 - 播放控制、复制配置与主题：`src/app.mjs`
 
 演示不连接访客本机的 DSH，不调用模型，也不修改文件。示例状态是说明工作流的演示数据。进程中断场景明确区分了“会话可恢复”和“当前回合已中断”。
