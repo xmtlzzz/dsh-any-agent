@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Updated the website and bilingual docs with the actual DSH 0.3.0-rc.3 Node requirement (`^24.22.3 || >=26.13.1` from 0.2.3-alpha.1) and called out the new `dsh-any-agent wait` CLI on the homepage.
 - Verified compatibility with local Windows desktop DSH `0.3.0-rc.3`: all 43 offline suites (2,445 checks, including `test/smoke.mjs` 56/56) passed, and `DSH_COMPAT` now records the rc.3 full-suite run under 0.8.7. Real-provider model suites could not complete in this check because the provider account returned HTTP 402 (insufficient funds).
 
 ## [0.8.7] — 2026-12-16

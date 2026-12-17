@@ -4,7 +4,7 @@
  * 来源（全部自动发现，不需要手填 DSH_BIN）：
  *   - desktop：DeepSeek Harness 桌面版。CLI 打包在 `resources/app.asar` 里，普通 Node
  *     读不了 asar，所以用桌面版自带的 Electron 以 Node 模式（ELECTRON_RUN_AS_NODE=1）
- *     运行它 —— 顺带用上桌面版自带的 Node（DSH 0.2.2 起要求 Node >= 24.9）。
+ *     运行它 —— 顺带用上桌面版自带的 Node（DSH 0.2.2 起至少要求 Node >= 24.9，新版本另有 engines.node 约束）。
  *     Windows 从卸载注册表（HKCU/HKLM）读安装目录，另外各平台都查默认安装位置。
  *   - global：npm 全局安装（`node <bin.js>`）。
  *   - npx：npx 缓存（随 `npm cache clean` 随时消失，同等条件下最低优先）。

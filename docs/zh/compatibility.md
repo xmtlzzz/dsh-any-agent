@@ -50,7 +50,7 @@
 
 - **Node.js ≥ 22.15**（本服务自身；用到 `node:zlib` 的 `zstdDecompressSync` 读 DSH 会话头）；
 - DSH 已安装，且 `~/.dsh` 下已有可用的 provider 与凭据（GUI 能正常聊天即可）；
-- **DSH 自己的 Node 要求**（`engines.node`，0.2.2 起是 ≥ 24.9）由拉起 DSH 的运行时满足：
+- **DSH 自己的 Node 要求**（`engines.node`）：`0.2.2` 起至少 ≥ 24.9，`0.2.3-alpha.1` 起为 `^24.22.3 || >=26.13.1`（`0.3.0-rc.3` 实测要求），以所装 DSH 的 `engines.node` 为准，由拉起 DSH 的运行时满足：
   用桌面版时是桌面版自带的运行时（无需本机 Node 24）；用 npm/npx 安装时是本服务所在的 node；
 
 ## DSH 从哪里来（自动识别，无需配置）

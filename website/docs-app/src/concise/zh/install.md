@@ -1,6 +1,6 @@
 ## 前置要求
 
-- **Node.js ≥ 22.15** 运行本 MCP 服务（npm 版 DSH 从 `0.2.2-rc.1` 起需 Node.js ≥ 24.9；桌面版 DSH 自带运行时，会自动优先使用）。
+- **Node.js ≥ 22.15** 运行本 MCP 服务（npm 版 DSH 的 Node 要求以所装版本为准：`0.2.2-rc.1` 起至少 ≥ 24.9，`0.2.3-alpha.1` 起需 `^24.22.3 || >=26.13.1`；桌面版 DSH 自带运行时，会自动优先使用）。
 - **已安装 DeepSeek Harness（DSH）**，且本机 `~/.dsh` 下已有可用模型与凭据（DSH GUI 能正常对话即可）。
 
 > 本服务**不自带**模型路由或 API 密钥，也从不保存凭据；首次启动会自动从本机已有 DSH profile 同步路由到专用的 `dsh-mcp` profile（`DSH_MCP_BOOTSTRAP=0` 可关闭）。

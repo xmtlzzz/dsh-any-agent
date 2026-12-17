@@ -11,7 +11,7 @@
 # DSH_BIN at its lib/bin.js. Mount your ~/.dsh at /home/node/.dsh for the
 # model route and credentials.
 #
-# Node 24: the server needs >= 22.15, DSH 0.2.2 and later need >= 24.9.
+# Node 24: the server needs >= 22.15. DSH needs Node >= 24.9 from 0.2.2 and ^24.22.3 || >=26.13.1 from 0.2.3-alpha.1 (check the installed DSH's engines.node; node:24 tracks current 24.x).
 FROM node:24-slim
 RUN apt-get update && apt-get install -y --no-install-recommends procps && rm -rf /var/lib/apt/lists/*
 

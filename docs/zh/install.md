@@ -2,7 +2,7 @@
 
 # 📦 前置要求
 
-- **Node.js ≥ 22.15** 用于运行本 MCP 服务。通过 npm 安装的 DSH 从 `0.2.2-rc.1` 起要求 Node.js ≥ 24.9。使用 DSH 桌面版时，服务会用桌面版自带的运行时启动 DSH。
+- **Node.js ≥ 22.15** 用于运行本 MCP 服务。通过 npm 安装的 DSH 从 `0.2.2-rc.1` 起要求 Node.js ≥ 24.9，从 `0.2.3-alpha.1` 起要求 `^24.22.3 || >=26.13.1`（具体以所装 DSH 的 `engines.node` 为准，`dsh_doctor` 会核对实际运行时）。使用 DSH 桌面版时，服务会用桌面版自带的运行时启动 DSH。
 - **已安装 DSH**（`@deepseek-ai/dsh`），且 `~/.dsh` 下已有可用的 provider 与凭据（GUI 能正常聊天即可）
 
 > 本服务**不自带** provider 配置，也**从不**接收或保存 API 密钥。

@@ -52,7 +52,7 @@ upgrading DSH, and run `dsh_doctor` afterwards.
 
 - **Node.js ≥ 22.15** for this server (uses `zstdDecompressSync` from `node:zlib` to read DSH session headers);
 - DSH installed and `~/.dsh` already has a working provider and credentials (the GUI can chat);
-- **DSH's own Node requirement** (`engines.node`, ≥ 24.9 from 0.2.2) is met by whatever runtime launches DSH:
+- **DSH's own Node requirement** (`engines.node`): ≥ 24.9 from 0.2.2, `^24.22.3 || >=26.13.1` from 0.2.3-alpha.1 (the requirement verified for 0.3.0-rc.3), read from the installed DSH, is met by whatever runtime launches DSH:
   the desktop app's bundled runtime when DSH comes from the desktop app (no local Node 24 needed), or this server's node for npm/npx installs;
 - Team mode requires DSH `>= 0.1.7-0` and a compatible profile. DSH through `0.2.2-rc.1` uses the experimental team packages. DSH `0.2.2-rc.2` onward uses session team mode. See the [team mode guide](team.md).
 

@@ -1,6 +1,6 @@
 ## Requirements
 
-- **Node.js ≥ 22.15** for this MCP server (npm installs of DSH `0.2.2-rc.1+` require Node.js ≥ 24.9; the DSH desktop app bundles its own runtime and is automatically preferred when compatible).
+- **Node.js ≥ 22.15** for this MCP server (npm installs of DSH follow the installed version's Node requirement: ≥ 24.9 from `0.2.2-rc.1`, and `^24.22.3 || >=26.13.1` from `0.2.3-alpha.1`; the DSH desktop app bundles its own runtime and is automatically preferred when compatible).
 - **DeepSeek Harness (DSH)** installed with a working model provider and credentials under `~/.dsh`.
 
 > This server bundles no model credentials and never stores API keys. On first start it bootstraps a dedicated `dsh-mcp` profile synced from your existing DSH config (`DSH_MCP_BOOTSTRAP=0` disables auto-sync).

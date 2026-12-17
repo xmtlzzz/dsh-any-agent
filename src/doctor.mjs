@@ -183,7 +183,7 @@ export async function runDoctor(hub) {
         : null,
     );
 
-    // DSH 的 engines.node 与实际拉起它的运行时是否匹配（0.2.2 起要求 Node >= 24.9）。
+    // DSH 的 engines.node 与实际拉起它的运行时是否匹配（0.2.2 起至少 >= 24.9，0.2.3-alpha.1 起 ^24.22.3 || >=26.13.1）。
     const runtimeNode = await probeRuntimeNodeAsync(dsh);
     const engOk = satisfiesNodeRange(dsh.enginesNode, runtimeNode);
     add(
