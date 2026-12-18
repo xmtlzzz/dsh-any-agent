@@ -48,7 +48,7 @@
 
 <header class="header" id="site-header"><nav class="nav wrap" aria-label="主导航">
   <a class="brand" href="/" aria-label="dsh-any-agent 首页"><svg><use href="#whale"/></svg><span>dsh-any-agent</span></a>
-  <div class="nav-links" id="nav-links"><a href="#playground">交互演示</a><a href="#video">宣传片</a><a href="#capabilities">功能</a><a href="#releases">版本更新</a><a href="#install">快速开始</a><a href="#faq">常见问题</a><a href="/docs/">文档</a><a class="mobile-github-link" href="https://github.com/xmtlzzz/dsh-any-agent" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#github"/></svg><span>GitHub</span><span class="github-star-badge"><span class="star-icon" aria-hidden="true">★</span><span data-github-stars="true">—</span></span></a></div>
+  <div class="nav-links" id="nav-links"><a href="#playground">交互演示</a><a href="#video">宣传片</a><a href="#capabilities">功能</a><a href="#install">快速开始</a><a href="#faq">常见问题</a><a href="#releases">版本更新</a><a href="/docs/">文档</a><a class="mobile-github-link" href="https://github.com/xmtlzzz/dsh-any-agent" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#github"/></svg><span>GitHub</span><span class="github-star-badge"><span class="star-icon" aria-hidden="true">★</span><span data-github-stars="true">—</span></span></a></div>
   <div class="nav-actions"><a class="lang-switch" href="/en/" hreflang="en" lang="en" aria-label="Switch to English">EN</a><button id="theme-toggle" class="icon-button theme-toggle" type="button" aria-label="切换明暗主题"><svg class="icon-sun" aria-hidden="true"><use href="#sun"/></svg><svg class="icon-moon" aria-hidden="true"><use href="#moon"/></svg></button><a class="github-nav" href="https://github.com/xmtlzzz/dsh-any-agent" target="_blank" rel="noopener noreferrer" aria-label="GitHub 上的 dsh-any-agent (Star)"><svg><use href="#github"/></svg><span class="github-label">GitHub</span><span class="github-star-badge" aria-label="GitHub Stars"><span class="star-icon" aria-hidden="true">★</span><span data-github-stars="true">—</span></span></a><button id="menu-toggle" class="icon-button menu-toggle" type="button" aria-label="打开导航菜单" aria-expanded="false" aria-controls="nav-links"><svg class="icon-menu" aria-hidden="true"><use href="#menu"/></svg><svg class="icon-close" aria-hidden="true"><use href="#close"/></svg></button></div>
 </nav><div class="scroll-progress" aria-hidden="true"><i id="scroll-progress-bar"></i></div></header>
 
@@ -133,17 +133,6 @@
   </div>
 </section>
 
-<section class="releases-section wrap" id="releases" aria-labelledby="releases-title" data-reveal>
-  <div class="section-heading">
-    <div><span class="tiny-label">RELEASES · SHIPPING SMALL</span><h2 id="releases-title">近期版本更新</h2></div>
-    <p>每个版本的关键变化，默认只展示最近四个版本。<br>更早的历史与完整细节见<a href="/docs/changelog/">更新日志</a>。</p>
-  </div>
-  <div class="release-timeline">
-{{RELEASES}}
-  </div>
-  <a class="text-link release-more" href="/docs/changelog/">查看完整更新日志 <svg><use href="#arrow"/></svg></a>
-</section>
-
 <section class="install-section" id="install"><div class="wrap install-grid" data-reveal><div class="install-copy"><span class="tiny-label">GET YOUR BUDDY READY</span><h2>几条命令，<br>开始长期合作。</h2><p>需要 Node.js ≥ 22.15（npm 版 DSH 的 Node 要求以所装版本为准：0.2.2-rc.1 起至少 ≥ 24.9，0.2.3-alpha.1 起需 ^24.22.3 或 ≥ 26.13.1；桌面版自带运行时，服务会自动优先使用），以及已配好可用模型与凭据的 DeepSeek Harness。服务自动探测桌面版、npm 全局安装和 npx 缓存，优先选运行时兼容的较新版本。同等条件下优先桌面版，其次是 npm 全局安装、npx 缓存。</p><p>首次启动自动建专用 ACP profile 并同步本机模型路由；工具描述与返回值均跟随系统或 <code>DSH_MCP_LANG</code> 切换中英文。默认可一次接入本机已安装的客户端，也可用 <code>--only</code> 只对单个 agent 客户端生效；只用 <a href="https://cursor.com/install-mcp?name=dsh-any-agent&amp;config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImRzaC1hbnktYWdlbnRAbGF0ZXN0Il19" target="_blank" rel="noopener noreferrer">Cursor</a> 或 <a href="https://vscode.dev/redirect/mcp/install?name=dsh-any-agent&amp;config=%7B%22name%22%3A%22dsh-any-agent%22%2C%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22dsh-any-agent%40latest%22%5D%7D" target="_blank" rel="noopener noreferrer">VS Code</a> 时还支持一键添加（<code>npx</code> 方式，仍需先装好 DSH）。同时支持官方 MCP Registry（<code>io.github.xmtlzzz/dsh-any-agent</code>）与容器运行（Dockerfile）。</p><a class="text-link" href="/docs/demo/">5 分钟案例与回放 (npm run demo) <svg><use href="#arrow"/></svg></a><a class="text-link" href="/docs/install/">安装与配置指引 <svg><use href="#arrow"/></svg></a><a class="text-link" href="/docs/reference/">全部环境变量参考 (reference) <svg><use href="#arrow"/></svg></a><a class="text-link" href="https://www.npmjs.com/package/dsh-any-agent" target="_blank" rel="noopener noreferrer">在 npm 上查看 <svg><use href="#arrow"/></svg></a></div>
   <div class="install-card"><div class="install-card-top"><span class="terminal-prompt">&gt;_</span><span>安装并注册</span><div class="install-top-right"><button type="button" class="copy-all-btn" id="copy-all-install" data-copy="npm install -g dsh-any-agent&#10;dsh-any-agent-setup&#10;dsh-any-agent-setup --yes" aria-label="复制全部 3 条安装命令"><svg aria-hidden="true"><use href="#copy"/></svg><span>复制全部</span></button><span>01 — 03</span></div></div>
     <div class="install-step"><span>01</span><div><h3>安装 MCP 服务</h3><div class="command-row"><code>npm install -g dsh-any-agent</code><button type="button" class="copy-button" data-copy="npm install -g dsh-any-agent" aria-label="复制安装命令"><svg><use href="#copy"/></svg></button></div></div></div>
@@ -214,6 +203,17 @@ tool_timeout_sec = 120.0</code></pre></div><div class="install-card-note manual-
       <div class="faq-a"><p>这里是用于说明工作流的浏览器本地交互演示，不连接你的计算机，不调用模型。安装并配置 MCP 服务后，才可以在自己的客户端中真实派活。</p></div>
     </article>
   </div>
+</section>
+
+<section class="releases-section wrap" id="releases" aria-labelledby="releases-title" data-reveal>
+  <div class="section-heading">
+    <div><span class="tiny-label">RELEASES · SHIPPING SMALL</span><h2 id="releases-title">近期版本更新</h2></div>
+    <p>每个版本的关键变化，默认只展示最近四个版本。<br>更早的历史与完整细节见<a href="/docs/changelog/">更新日志</a>。</p>
+  </div>
+  <div class="release-timeline">
+{{RELEASES}}
+  </div>
+  <a class="text-link release-more" href="/docs/changelog/">查看完整更新日志 <svg><use href="#arrow"/></svg></a>
 </section>
 
 <section class="closing-section wrap" data-reveal><div class="closing-copy"><span class="tiny-label">A CODING BUDDY THAT STICKS AROUND.</span><h2>下一项长任务，<br>一起做完。</h2><p>它吃白饭，也写代码。你掌方向，它跑长途。</p><div><a href="#install" class="button primary">接上你的编码搭子 <svg><use href="#arrow"/></svg></a><a href="https://github.com/xmtlzzz/dsh-any-agent" class="button secondary" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg> GitHub</a></div></div><div class="closing-art"><img src="{{HERO}}" alt="蓝发鲸鱼娘一边吃白米饭，一边陪你在编程桌前工作" width="1983" height="793" loading="lazy" decoding="async"></div></section>

@@ -48,7 +48,7 @@
 
 <header class="header" id="site-header"><nav class="nav wrap" aria-label="Main navigation">
   <a class="brand" href="/en/" aria-label="dsh-any-agent home"><svg><use href="#whale"/></svg><span>dsh-any-agent</span></a>
-  <div class="nav-links" id="nav-links"><a href="#playground">Live demo</a><a href="#video">Video</a><a href="#capabilities">Features</a><a href="#releases">Updates</a><a href="#install">Quick start</a><a href="#faq">FAQ</a><a href="/docs/en/">Docs</a><a class="mobile-github-link" href="https://github.com/xmtlzzz/dsh-any-agent" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#github"/></svg><span>GitHub</span><span class="github-star-badge"><span class="star-icon" aria-hidden="true">★</span><span data-github-stars="true">—</span></span></a></div>
+  <div class="nav-links" id="nav-links"><a href="#playground">Live demo</a><a href="#video">Video</a><a href="#capabilities">Features</a><a href="#install">Quick start</a><a href="#faq">FAQ</a><a href="#releases">Updates</a><a href="/docs/en/">Docs</a><a class="mobile-github-link" href="https://github.com/xmtlzzz/dsh-any-agent" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#github"/></svg><span>GitHub</span><span class="github-star-badge"><span class="star-icon" aria-hidden="true">★</span><span data-github-stars="true">—</span></span></a></div>
   <div class="nav-actions"><a class="lang-switch" href="/" hreflang="zh-CN" lang="zh-CN" aria-label="切换到中文">中文</a><button id="theme-toggle" class="icon-button theme-toggle" type="button" aria-label="Toggle light or dark theme"><svg class="icon-sun" aria-hidden="true"><use href="#sun"/></svg><svg class="icon-moon" aria-hidden="true"><use href="#moon"/></svg></button><a class="github-nav" href="https://github.com/xmtlzzz/dsh-any-agent" target="_blank" rel="noopener noreferrer" aria-label="Star dsh-any-agent on GitHub"><svg><use href="#github"/></svg><span class="github-label">GitHub</span><span class="github-star-badge" aria-label="GitHub Stars"><span class="star-icon" aria-hidden="true">★</span><span data-github-stars="true">—</span></span></a><button id="menu-toggle" class="icon-button menu-toggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="nav-links"><svg class="icon-menu" aria-hidden="true"><use href="#menu"/></svg><svg class="icon-close" aria-hidden="true"><use href="#close"/></svg></button></div>
 </nav><div class="scroll-progress" aria-hidden="true"><i id="scroll-progress-bar"></i></div></header>
 
@@ -133,17 +133,6 @@
   </div>
 </section>
 
-<section class="releases-section wrap" id="releases" aria-labelledby="releases-title" data-reveal>
-  <div class="section-heading">
-    <div><span class="tiny-label">RELEASES · SHIPPING SMALL</span><h2 id="releases-title">Recent releases</h2></div>
-    <p>The key changes in each release, showing the latest four by default.<br>Browse earlier history and full details in the <a href="/docs/en/changelog/">changelog</a>.</p>
-  </div>
-  <div class="release-timeline">
-{{RELEASES}}
-  </div>
-  <a class="text-link release-more" href="/docs/en/changelog/">Read the full changelog <svg><use href="#arrow"/></svg></a>
-</section>
-
 <section class="install-section" id="install"><div class="wrap install-grid" data-reveal><div class="install-copy"><span class="tiny-label">GET YOUR BUDDY READY</span><h2>A few commands,<br>then the long haul.</h2><p>Requires Node.js ≥ 22.15 (npm installs of DSH follow the installed version's Node requirement: ≥ 24.9 from 0.2.2-rc.1, and ^24.22.3 || >=26.13.1 from 0.2.3-alpha.1; the desktop app bundles its own runtime, which the server prefers automatically) and DeepSeek Harness with a model and credentials configured. The server discovers DSH in the desktop app, npm global installs, and the npx cache. It prefers runtime compatibility, then the newer version. Ties favor the desktop app, then npm global, then npx cache.</p><p>On first start it creates a dedicated ACP profile and syncs your local model route; tool descriptions, returns and review tickets adapt to English/Chinese via <code>DSH_MCP_LANG</code>. Register with every detected client at once or pass <code>--only</code> to configure a single agent client; <a href="https://cursor.com/install-mcp?name=dsh-any-agent&amp;config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImRzaC1hbnktYWdlbnRAbGF0ZXN0Il19" target="_blank" rel="noopener noreferrer">Cursor</a> and <a href="https://vscode.dev/redirect/mcp/install?name=dsh-any-agent&amp;config=%7B%22name%22%3A%22dsh-any-agent%22%2C%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22dsh-any-agent%40latest%22%5D%7D" target="_blank" rel="noopener noreferrer">VS Code</a> also support one-click install via <code>npx</code> (DSH still required). Published to the MCP Registry (<code>io.github.xmtlzzz/dsh-any-agent</code>) with a ready <code>Dockerfile</code>.</p><a class="text-link" href="/docs/en/demo/">5-minute demo walkthrough (npm run demo) <svg><use href="#arrow"/></svg></a><a class="text-link" href="/docs/en/install/">Setup guide <svg><use href="#arrow"/></svg></a><a class="text-link" href="/docs/en/reference/">Environment variable reference <svg><use href="#arrow"/></svg></a><a class="text-link" href="https://www.npmjs.com/package/dsh-any-agent" target="_blank" rel="noopener noreferrer">View on npm <svg><use href="#arrow"/></svg></a></div>
   <div class="install-card"><div class="install-card-top"><span class="terminal-prompt">&gt;_</span><span>Install and register</span><div class="install-top-right"><button type="button" class="copy-all-btn" id="copy-all-install" data-copy="npm install -g dsh-any-agent&#10;dsh-any-agent-setup&#10;dsh-any-agent-setup --yes" aria-label="Copy all 3 install commands"><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy all</span></button><span>01 — 03</span></div></div>
     <div class="install-step"><span>01</span><div><h3>Install the MCP server</h3><div class="command-row"><code>npm install -g dsh-any-agent</code><button type="button" class="copy-button" data-copy="npm install -g dsh-any-agent" aria-label="Copy install command"><svg><use href="#copy"/></svg></button></div></div></div>
@@ -214,6 +203,17 @@ tool_timeout_sec = 120.0</code></pre></div><div class="install-card-note manual-
       <div class="faq-a"><p>It is a browser-local interactive explanation of the workflow. It does not connect to your machine or call a model. After installing and configuring the MCP server you can dispatch real work from your own client.</p></div>
     </article>
   </div>
+</section>
+
+<section class="releases-section wrap" id="releases" aria-labelledby="releases-title" data-reveal>
+  <div class="section-heading">
+    <div><span class="tiny-label">RELEASES · SHIPPING SMALL</span><h2 id="releases-title">Recent releases</h2></div>
+    <p>The key changes in each release, showing the latest four by default.<br>Browse earlier history and full details in the <a href="/docs/en/changelog/">changelog</a>.</p>
+  </div>
+  <div class="release-timeline">
+{{RELEASES}}
+  </div>
+  <a class="text-link release-more" href="/docs/en/changelog/">Read the full changelog <svg><use href="#arrow"/></svg></a>
 </section>
 
 <section class="closing-section wrap" data-reveal><div class="closing-copy"><span class="tiny-label">A CODING BUDDY THAT STICKS AROUND.</span><h2>The next long task,<br>done together.</h2><p>It eats plain rice and writes code. You set the direction; it runs the distance.</p><div><a href="#install" class="button primary">Connect your coding buddy <svg><use href="#arrow"/></svg></a><a href="https://github.com/xmtlzzz/dsh-any-agent" class="button secondary" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg> GitHub</a></div></div><div class="closing-art"><img src="{{HERO}}" alt="A blue-haired whale girl eating white rice beside a coding laptop" width="1983" height="793" loading="lazy" decoding="async"></div></section>
