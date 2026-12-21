@@ -4,13 +4,14 @@
  * 全程只做纯函数解析、依赖注入的模拟探测，以及本地会话对象测试；不依赖子进程或真实 ACL。
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'dsh-any-agent-win-acl-'));
 const WORKSPACE = join(ROOT, 'workspace dir');
 mkdirSync(WORKSPACE, { recursive: true });
+const REAL_WORKSPACE = realpathSync(WORKSPACE);
 const FAKE_DSH_DIR = join(ROOT, 'fake-dsh', 'lib');
 mkdirSync(FAKE_DSH_DIR, { recursive: true });
 writeFileSync(join(FAKE_DSH_DIR, 'bin.js'), '');
@@ -383,7 +384,7 @@ try {
       && warnMock.calls.filter((c) => c.file === 'whoami').length === 2
       && warnMock.calls.some((c) => c.file === 'whoami' && c.args.join(' ') === '/user /fo csv /nh')
       && warnMock.calls.some((c) => c.file === 'whoami' && c.args.join(' ') === '/groups /fo csv /nh')
-      && warnMock.calls.some((c) => c.file === 'icacls' && c.args.length === 1 && c.args[0] === WORKSPACE),
+      && warnMock.calls.some((c) => c.file === 'icacls' && c.args.length === 1 && c.args[0] === REAL_WORKSPACE),
     JSON.stringify(warnMock.calls));
     check('execFile 选项：windowsHide=true、5000ms 超时、无 shell', warnMock.calls.every((c) => c.options?.windowsHide === true && c.options?.timeout === 5000 && !('shell' in c.options)), JSON.stringify(warnMock.calls.map((c) => c.options)));
 
