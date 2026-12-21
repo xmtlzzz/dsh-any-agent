@@ -507,6 +507,190 @@ console.log('\n[4b] dsh_get waiting, turn numbers and attention cues');
   });
 }
 
+console.log('\n[4c] 思考期活跃心跳观测（phase / thinking_chars / last_thinking_ago_s）');
+{
+  const beatHub = {
+    log,
+    approvalTimeoutMs: 300_000,
+    conversations: new Map(),
+    save() {},
+    clearRunSentinel() {},
+    writeRunSentinel(id, run) {
+      return `/tmp/${run.run_id}.json`;
+    },
+    runSentinelPath(id, runId) {
+      return `/tmp/${runId}.json`;
+    },
+    async get(id) {
+      return this.conversations.get(id);
+    },
+    async list() {
+      return [...this.conversations.values()].map((item) => item.snapshot());
+    },
+  };
+  const { c, proc } = raceConv('thinking-heartbeat', 0, beatHub);
+  c.onApproval = 'ask';
+  beatHub.conversations.set(c.id, c);
+  const beatHandlers = createHandlers(beatHub, {});
+  const { schemaIssue } = await import('../src/tool-schema.mjs');
+  const { TOOL_DEFS } = await import('../src/tool-defs.mjs');
+  const statusDef = TOOL_DEFS.find((t) => t.name === 'dsh_status');
+  const up = (update) => c.onUpdate({ sessionId: c.id, update });
+
+  await c.prompt('思考期心跳测试', { wait: false });
+  for (let i = 0; i < 300 && proc.prompts < 1; i++) await tick(10);
+
+  const initial = c.snapshot();
+  check('running 且尚无更新时 phase=thinking，thinking_chars=0，last_thinking_ago_s=null', () => {
+    assert.equal(initial.phase, 'thinking');
+    assert.equal(initial.thinking_chars, 0);
+    assert.equal(initial.last_thinking_ago_s, null);
+  });
+
+  const secretOne = 'SECRET_THOUGHT_4C_ALPHA';
+  const secretTwo = 'SECRET_THOUGHT_4C_BETA';
+  up({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: secretOne } });
+  const snapThinking = c.snapshot();
+  check('agent_thought_chunk 更新 thinking_chars 与 last_thinking_ago_s，phase=thinking', () => {
+    assert.equal(snapThinking.phase, 'thinking');
+    assert.equal(snapThinking.thinking_chars, secretOne.length);
+    assert.ok(Number.isInteger(snapThinking.last_thinking_ago_s) && snapThinking.last_thinking_ago_s >= 0);
+    assert.equal(c.lastActivityKind, 'thinking');
+  });
+  up({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: secretTwo } });
+  const snapMoreThinking = c.snapshot();
+  check('thinking_chars 随后续 agent_thought_chunk 递增', () => {
+    assert.equal(snapMoreThinking.thinking_chars, secretOne.length + secretTwo.length);
+    assert.ok(snapMoreThinking.thinking_chars > snapThinking.thinking_chars);
+  });
+
+  const statusThinking = await beatHandlers.dsh_status({ conversation_id: c.id });
+  const listThinking = await beatHandlers.dsh_list({ only_running: true });
+  const listed = listThinking.structured.conversations.find((item) => item.conversation_id === c.id);
+  check('dsh_status structured 与 text 暴露思考心跳，且不含思考正文', () => {
+    assert.equal(statusThinking.structured.phase, 'thinking');
+    assert.equal(statusThinking.structured.thinking_chars, snapMoreThinking.thinking_chars);
+    assert.ok(Number.isInteger(statusThinking.structured.last_thinking_ago_s)
+      && statusThinking.structured.last_thinking_ago_s >= 0);
+    assert.match(statusThinking.text, /(?:阶段|phase)=thinking/);
+    assert.match(statusThinking.text, /(?:思考|thinking)=\d+(?:字| chars)/);
+    assert.ok(!statusThinking.text.includes(secretOne) && !statusThinking.text.includes(secretTwo));
+    assert.ok(!JSON.stringify(statusThinking.structured).includes(secretOne));
+    assert.ok(!JSON.stringify(statusThinking.structured).includes(secretTwo));
+  });
+  check('dsh_list(only_running=true) structured 与 text 暴露思考心跳，且不含思考正文', () => {
+    assert.equal(listThinking.structured.running, 1);
+    assert.ok(listed);
+    assert.equal(listed.phase, 'thinking');
+    assert.equal(listed.thinking_chars, snapMoreThinking.thinking_chars);
+    assert.ok(Number.isInteger(listed.last_thinking_ago_s) && listed.last_thinking_ago_s >= 0);
+    assert.match(listThinking.text, /(?:阶段|phase)=thinking/);
+    assert.match(listThinking.text, /(?:思考|thinking)=\d+(?:字| chars)/);
+    assert.ok(!listThinking.text.includes(secretOne) && !listThinking.text.includes(secretTwo));
+    assert.ok(!JSON.stringify(listThinking.structured).includes(secretOne));
+    assert.ok(!JSON.stringify(listThinking.structured).includes(secretTwo));
+  });
+  check('dsh_status outputSchema 校验通过（phase 为字符串）', () => {
+    assert.equal(schemaIssue(statusDef.outputSchema, statusThinking.structured, 'structuredContent'), null);
+  });
+  const getRunning = await beatHandlers.dsh_get({ conversation_id: c.id });
+  check('dsh_get 剥离运行期心跳观测字段', () => {
+    for (const key of ['phase', 'thinking_chars', 'last_thinking_ago_s']) {
+      assert.ok(!(key in getRunning.structured), key);
+    }
+  });
+
+  up({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'tc-heartbeat',
+    name: 'pwsh',
+    title: 'pwsh',
+    kind: 'execute',
+    status: 'in_progress',
+    rawInput: { command: 'echo hi' },
+  });
+  check('活跃工具时 phase=tool', () => {
+    const snap = c.snapshot();
+    assert.equal(snap.phase, 'tool');
+    assert.equal(snap.current_tool, 'pwsh');
+    assert.equal(c.lastActivityKind, 'tool');
+  });
+  up({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'tool-time thought' } });
+  check('工具活跃时收到思考块不改变 phase=tool', () => assert.equal(c.snapshot().phase, 'tool'));
+  up({ sessionUpdate: 'tool_call_update', toolCallId: 'tc-heartbeat', status: 'completed' });
+  check('工具结束后 phase 回到 thinking', () => {
+    const snap = c.snapshot();
+    assert.equal(snap.phase, 'thinking');
+    assert.equal(snap.current_tool, null);
+    assert.equal(c.lastActivityKind, null);
+  });
+
+  up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '正在整理答复' } });
+  check('收到正文块后 phase=answer', () => {
+    assert.equal(c.snapshot().phase, 'answer');
+    assert.equal(c.lastActivityKind, 'answer');
+  });
+
+  const permission = c.onPermissionRequest({
+    toolCall: { toolCallId: 'tc-approval', title: 'Run probe' },
+    options,
+  });
+  const approvalId = [...c.pendingApprovals.keys()][0];
+  check('待决审批优先：phase=waiting_approval', () => {
+    assert.equal(c.snapshot().phase, 'waiting_approval');
+    assert.ok(approvalId);
+  });
+  up({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'tc-approval',
+    name: 'read',
+    title: 'read',
+    status: 'in_progress',
+  });
+  check('待决审批优先于活跃工具：phase 仍为 waiting_approval', () => {
+    assert.equal(c.snapshot().phase, 'waiting_approval');
+  });
+  await beatHandlers.dsh_approval_decide({
+    conversation_id: c.id,
+    approval_id: approvalId,
+    decision: 'deny',
+  });
+  await permission;
+  check('审批裁决后 phase 回到 tool', () => assert.equal(c.snapshot().phase, 'tool'));
+  up({ sessionUpdate: 'tool_call_update', toolCallId: 'tc-approval', status: 'completed' });
+  up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '最终答复' } });
+  check('工具结束后收到正文：phase=answer', () => assert.equal(c.snapshot().phase, 'answer'));
+
+  proc.end();
+  for (let i = 0; i < 500 && c.busy; i++) await tick(10);
+  const after = c.snapshot();
+  check('回合结束后心跳状态重置为 0 / 0 / null', () => {
+    assert.equal(c.busy, false);
+    assert.equal(after.phase, null);
+    assert.equal(after.thinking_chars, 0);
+    assert.equal(after.last_thinking_ago_s, null);
+    assert.equal(c.turnThinkingChars, 0);
+    assert.equal(c.lastThinkingAt, 0);
+    assert.equal(c.lastActivityKind, null);
+  });
+  const statusAfter = await beatHandlers.dsh_status({ conversation_id: c.id });
+  check('dsh_status outputSchema 校验通过（phase 为 null）', () => {
+    assert.equal(statusAfter.structured.phase, null);
+    assert.equal(statusAfter.structured.thinking_chars, 0);
+    assert.equal(statusAfter.structured.last_thinking_ago_s, null);
+    assert.equal(schemaIssue(statusDef.outputSchema, statusAfter.structured, 'structuredContent'), null);
+  });
+  check('非 running 时 dsh_status text 不再显示阶段与思考心跳', () => {
+    assert.ok(!/(?:阶段|phase)=/.test(statusAfter.text));
+    assert.ok(!/(?:思考|thinking)=/.test(statusAfter.text));
+  });
+  const listAfter = await beatHandlers.dsh_list({ only_running: true });
+  check('回合结束后 only_running=true 列表为空', () => {
+    assert.equal(listAfter.structured.running, 0);
+    assert.equal(listAfter.structured.conversations.length, 0);
+  });
+}
+
 console.log('\n[5] 审计日志（只记元数据）');
 
 const auditRaw = readFileSync(process.env.DSH_MCP_AUDIT_FILE, 'utf8');

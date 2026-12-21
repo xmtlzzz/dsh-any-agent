@@ -10,6 +10,29 @@ export const RECENT_RELEASE_LIMIT = 4;
 
 export const RELEASES = Object.freeze([
   {
+    version: '0.8.8',
+    date: '2026-12-21',
+    tags: ['Defaults', 'Observability', 'Windows ACL', 'Review'],
+    zh: {
+      summary: '思考深度默认改为 `medium` 并按任务复杂度动态选档，新增思考心跳、Windows 沙箱 ACL 预检与路由/BOM 提示。',
+      highlights: [
+        '默认思考深度从 `max` 改为 `medium`，保留 `DSH_MCP_REASONING_EFFORT` 覆盖并新增动态选档指引',
+        '`dsh_status` / `dsh_list` 新增无正文 `phase`、`thinking_chars` 与 `last_thinking_ago_s` 心跳，进度通知补充 `thinking N chars`',
+        'Windows `workspace-write` 沙箱新增 `workspace_acl` 预检与 `sandbox_acl_hint` 运行期修复提示（`dsh_doctor --cwd`）',
+        '401/402 快速失败附 `route_hint`，审核单提示 UTF-8 BOM 变化；DSH `0.3.0-rc.4` 45 套件 2666 项全过',
+      ],
+    },
+    en: {
+      summary: 'Reasoning effort now defaults to `medium` with dynamic selection guidance, plus thinking heartbeats, Windows sandbox ACL checks, and route/BOM hints.',
+      highlights: [
+        'Reasoning effort now defaults to `medium` (still overridable via `DSH_MCP_REASONING_EFFORT`) with dynamic per-task selection guidance',
+        '`dsh_status` / `dsh_list` expose text-free `phase`, `thinking_chars`, and `last_thinking_ago_s` heartbeats; progress notifications add `thinking N chars`',
+        'Windows `workspace-write` gains a `workspace_acl` preflight (`dsh_doctor --cwd`) and runtime `sandbox_acl_hint` repair guidance',
+        'Fast-fail HTTP 401/402 turns attach `route_hint`; review notes flag UTF-8 BOM changes; DSH `0.3.0-rc.4` passed 45 suites / 2,666 checks',
+      ],
+    },
+  },
+  {
     version: '0.8.7',
     date: '2026-12-16',
     tags: ['CLI', 'Observability', 'Git delta', 'DSH 0.3.0'],

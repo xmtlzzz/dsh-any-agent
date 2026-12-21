@@ -27,6 +27,9 @@
 | Lock error with `lock_holder=none` | DSH GUI holds the write handle | Restart DSH Desktop / `dsh web` (MCP never kills the GUI) |
 | Background sentinel wait hangs | Hand-converted Windows/POSIX path mismatch | Use `sentinel_file_posix` / `sentinel_wait_*` verbatim from the receipt |
 | `git_snapshot_incomplete: true` or `interrupted` | Turn interrupted or snapshot incomplete | Inspect actual workspace files before re-dispatching with a fresh key |
+| `SetNamedSecurityInfoW` error 5 / `Access is denied` | Windows non-elevated UAC `workspace-write` workspace ACL gives the current account no effective `WRITE_DAC` | Preflight with `dsh_doctor(cwd=...)` / `dsh-any-agent doctor --cwd <dir>`, then back up, grant via `icacls`, and retry |
+| HTTP 401 / 402 auth or billing fast failure | Current route credentials are invalid or the account has insufficient balance | Check `route_hint` in the result/review ticket; switch routes via `dsh_start` or edit `cordis.patch.yml` |
+| Review ticket flags a UTF-8 BOM change | `apply_patch` or similar changed BOM-sensitive files (`.iss`/`.isl`/`.ps1`/`.psm1`/`.psd1`) | Verify the affected files' encoding and restore the BOM if needed |
 
 <div class="docs-github-more">
   <strong>Want all 9 chapters of deep analysis, memory benchmarks, GUI lock A/B proofs, and prompting tips?</strong>

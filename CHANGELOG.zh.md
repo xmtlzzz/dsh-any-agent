@@ -12,9 +12,16 @@
 
 ## [Unreleased]
 
+## [0.8.8] — 2026-12-21
+
 - 官网首页新增中英文「近期版本更新」时间线，由 `website/src/releases.mjs` 生成并默认最多展示最近 4 个发布版本，附完整更新日志入口。
 - 官网与双语文档补齐 DSH 0.3.0-rc.3 的实际 Node 要求（0.2.3-alpha.1 起为 `^24.22.3 || >=26.13.1`），并在首页补充 `dsh-any-agent wait` 跨平台等待命令说明。
 - 完成 Windows 桌面版 DSH `0.3.0-rc.3` 兼容性实测验证：43 个离线套件（2445 项，含 `test/smoke.mjs` 56/56）全部通过，`DSH_COMPAT` 记录 0.8.7 在 0.3.0-rc.3 上的全量套件运行。真机模型套件本次因 provider 账户余额不足返回 HTTP 402 未能完成。
+- 默认思考深度从 `max` 调整为 `medium`（`DSH_MCP_REASONING_EFFORT` 未设置或非法时的 `DEFAULT_REASONING_EFFORT` 回退值，仍保留该环境变量覆盖），在中英文 `dsh_start.reasoning_effort` 描述与服务说明中补充按任务复杂度动态选档指引（`low`/`medium`/`high`/`xhigh`/`max`），并在 `dsh_doctor` 的 `config` 项展示 `effort=...`。
+- 新增思考期活跃心跳观测：`dsh_status` 与 `dsh_list` 新增不泄露思考正文的 `phase`（`thinking`/`tool`/`answer`/`waiting_approval`）、`thinking_chars` 与 `last_thinking_ago_s` 字段，`progressToken` 进度通知在纯思考期补充纯文本 `thinking N chars` 心跳。
+- 新增 Windows `workspace-write` 沙箱 ACL 预检与运行期修复提示：`dsh_doctor` 新增可选参数 `cwd`（CLI `dsh-any-agent doctor --cwd <dir>`）并运行 `workspace_acl` 检查（基于 SID 的非提权 UAC 判定、过滤仅继承的 `(IO)` ACE、以 `realpathSync` 穿透 Junction、使用 `System32` 绝对路径防劫持、输出可回滚的 `icacls /save` → `/grant` → 父目录 `/restore` 命令）；回合内命中 `SetNamedSecurityInfoW` error 5 时自动挂载脱敏后的 `sandbox_acl_hint` 哨兵并在审核单、`renderSendResult` 与 `dsh_get` 展示。
+- 新增 401/402 快速失败路由提示与审核单 UTF-8 BOM 变更提醒：0 步快速失败或启动失败命中 HTTP 401/402 时从 `cordis.patch.yml` 列出可用路由名（不泄露密钥或 URL，区分多路由与单路由文案）挂载 `route_hint`；本轮修改 `.iss`/`.isl`/`.ps1`/`.psm1`/`.psd1` 且 UTF-8 BOM 变化时（覆盖超过 40 个改动文件与 Git 重命名）挂载 `bom_changes` 并在审核单提醒复核。
+- 完成本地 Windows 桌面版 DSH `0.3.0-rc.4` 离线验证：45 个离线套件（**2,666** 项检查）全部通过，含实机 `test/smoke.mjs` 56/56；官网 Astro 构建 26 页与 53 项测试全部通过。`test/contract.snapshot.json` 仅新增向后兼容的可选参数 `dsh_doctor.cwd`（`SENTINEL_SCHEMA=1` 不变）。
 
 ## [0.8.7] — 2026-12-16
 
@@ -1349,7 +1356,8 @@
 - DSH profile 故意仍然叫 `dsh-mcp`，`DSH_MCP_*` 环境变量和 `# dsh-mcp:managed` 标记行也一样。这些都是已经落盘的
   标识符：改名会让现有的 profile、会话和客户端配置失联。产品名变了，磁盘上的契约没变。见 README 的常见问题。
 
-[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.7...HEAD
+[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.8...HEAD
+[0.8.8]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.7...v0.8.8
 [0.8.7]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.6...v0.8.7
 [0.8.6]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.5...v0.8.6
 [0.8.5]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.4...v0.8.5

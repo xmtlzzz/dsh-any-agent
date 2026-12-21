@@ -112,8 +112,16 @@ export function createInspectHandlers(hub) {
         }
         waitResult = { waited_ms: Math.round(performance.now() - start), wait_reason: reason };
       }
-      // The attention fields are exposed by dsh_list and dsh_status.
-      const { tool_elapsed_ms: _toolElapsed, pending_approval_count: _approvalCount, attention: _attention, ...snap } = conv.snapshot();
+      // The live observation fields are exposed by dsh_list and dsh_status.
+      const {
+        tool_elapsed_ms: _toolElapsed,
+        pending_approval_count: _approvalCount,
+        attention: _attention,
+        phase: _phase,
+        thinking_chars: _thinkingChars,
+        last_thinking_ago_s: _lastThinkingAgo,
+        ...snap
+      } = conv.snapshot();
       const meta = [];
       const nativeTitle = snap.native_title;
       let titleLine;
@@ -203,6 +211,13 @@ export function createInspectHandlers(hub) {
           meta.push(L(`  （思考 ${run.result.thinking_stats.chars} 字已隐藏）`, `  (${run.result.thinking_stats.chars} chars of reasoning hidden)`));
         }
         if (run.result?.error) meta.push(L(`  ⚠️ 失败: ${run.result.error}`, `  ⚠️ Failed: ${run.result.error}`));
+        if (run.result?.route_hint) {
+          meta.push(`  ↪ ${L('路由切换提示: ', 'Route switch hint: ')}${run.result.route_hint}`);
+        }
+        if (run.result?.sandbox_acl_hint) {
+          meta.push(L('  ⚠️ 沙箱 ACL 修复提示:', '  ⚠️ Sandbox ACL fix hint:'));
+          meta.push(`  ${String(run.result.sandbox_acl_hint).replace(/\n/g, '\n  ')}`);
+        }
         const failedSteps = Array.isArray(run.result?.tools_used) && toolSteps
           ? run.result.tools_used
             .map((t) => ({ t, step: toolSteps[t?.id] }))

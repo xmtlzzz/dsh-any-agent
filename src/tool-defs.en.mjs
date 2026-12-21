@@ -49,8 +49,12 @@ export const TOOL_TEXT_EN = {
         'A readable label for the conversation (up to 200 characters). Shown first as title (clearer than DSH\'s truncated ' +
         'first-message prefix); DSH\'s own auto-generated title is preserved in native_title.',
       reasoning_effort:
-        `Reasoning effort, default ${DEFAULT_REASONING_EFFORT}. ACP's own default is "Provider default" (unset); this server ` +
-        'sets max explicitly. Lower it to save money.',
+        `Reasoning effort, default ${DEFAULT_REASONING_EFFORT} (ACP's own default is "Provider default"/unset; this server sets ` +
+        'it explicitly). Choose dynamically by task complexity: low = 1-2 file small edits, targeted compile/lint error fixes, ' +
+        'copy/comment changes, read-only smoke checks; medium (default) = routine feature work, CLI/tests, docs sync, clear ' +
+        'refactors; high = cross-module architecture changes, system-level/Win32/FFI/unsafe/COM/GDI, security boundary ' +
+        'parsing/sandbox, complex state machines; xhigh / max = rare hard debugging (concurrency races, memory/handle leaks, ' +
+        'cryptography/protocol boundaries; keep one goal per conversation).',
       review:
         `Caller review policy, default ${DEFAULT_REVIEW}. advisory: every dispatch result and sentinel carries a review ticket ` +
         '(checklist, evidence, and the dsh_review entry point) but **does not block** later dispatches; off: no ticket. ' +
@@ -122,7 +126,9 @@ export const TOOL_TEXT_EN = {
     description:
       'List conversations and their live state, for keeping track of several at once. ' +
       'state: running (a turn is in progress) / idle (process alive, nothing running) / detached (no process; resumable). ' +
-      'A running conversation also reports elapsed time, its current tool and output size, and flags pending approvals, slow tools, or prolonged inactivity. ' +
+      'A running conversation also reports elapsed time, its current tool, phase, a reasoning heartbeat ' +
+      '(thinking_chars and last_thinking_ago_s: character counts and seconds only, never reasoning text), and output size, ' +
+      'and flags pending approvals, slow tools, or prolonged inactivity. ' +
       'Two sources are merged: conversations this server holds, and ones on DSH\'s disk that are not open (DSH\'s session/list ' +
       'leaves out open sessions). Pass only_running=true for just the active ones; follow up with dsh_read to see what one is producing.',
     params: {
@@ -291,7 +297,9 @@ export const TOOL_TEXT_EN = {
     title: 'Conversation status',
     description:
       'A lightweight snapshot of one conversation: reads live state from this server\'s memory without spawning a DSH process. ' +
-      'Returns state (running/idle/detached), the current tool and output size while running, the latest turn\'s run_id, ' +
+      'Returns state (running/idle/detached), the current tool while running, phase (thinking/tool/answer/waiting_approval), ' +
+      'a reasoning heartbeat (thinking_chars and last_thinking_ago_s: character counts and seconds since the last reasoning chunk, ' +
+      'never reasoning text) and output size, the latest turn\'s run_id, ' +
       'turn number, status and review status, pending approvals, queue length, and attention warnings for pending approvals, slow tools, or prolonged inactivity. ' +
       'Also returns the write-lock holder lock_holder (when you hit the ' +
       'lock, use it to choose between dsh_takeover and asking the other side to dsh_release). ' +
@@ -326,8 +334,14 @@ export const TOOL_TEXT_EN = {
     description:
       'Read-only health check: the DSH executable and version, whether the profile exists or has drifted, the state file, ' +
       'whether the runs/locks directories are writable, orphan locks, storage format, daemon count, the number of sessions and their RSS, and the effective ' +
-      'configuration. It reports and changes nothing; ok=false means at least one check failed.',
-    params: {},
+      'configuration. When cwd is given it also preflights the NTFS WRITE_DAC ACL that the workspace-write sandbox needs on Windows ' +
+      '(including the UAC split-token explanation and fix commands). It reports and changes nothing; ok=false means at least one check failed.',
+    params: {
+      cwd:
+        'Optional workspace directory. When passed, on Windows it preflights whether the directory (resolving junctions to the real path) grants ' +
+        'WRITE_DAC to the current account, catching workspace-write sandbox SetNamedSecurityInfoW error 5 early; on other platforms it only checks ' +
+        'that the directory exists.',
+    },
   },
 };
 
@@ -348,7 +362,7 @@ export const INSTRUCTIONS_EN = `Drive DeepSeek Harness (DSH) as a long-lived cod
 
 [Write lock] One writer per conversation at a time. On "already owned by an active write handle" (or a vague Internal error) do not retry; read lock_holder from dsh_status: stale-mcp -> dsh_takeover; live-mcp -> dsh_release on that side, or dsh_takeover(force=true) if you must; none usually means the GUI holds it -> ask the user to restart the DSH desktop app / \`dsh web\` to release it (switching sessions does not release it). This server never kills the GUI.
 
-[Defaults] permission ${DEFAULT_PERMISSION}, machine approval ceiling ${defaultApprovalPolicy(DEFAULT_PERMISSION)}. Read-only forces auto-deny. Reasoning is hidden by default (returned only with reasoning='full'). Reasoning effort defaults to max (lower it with reasoning_effort).
+[Defaults] permission ${DEFAULT_PERMISSION}, machine approval ceiling ${defaultApprovalPolicy(DEFAULT_PERMISSION)}. Read-only forces auto-deny. Reasoning is hidden by default (returned only with reasoning='full'). Reasoning effort defaults to ${DEFAULT_REASONING_EFFORT}; choose dynamically via dsh_start's reasoning_effort by task complexity (low/medium/high/xhigh/max: small edits low, routine work medium, system/security boundaries high, reserve xhigh/max for rare hard debugging).
 
 [Privacy] Logs and registry omit reasoning. Completion sentinels omit it by default. DSH_MCP_SENTINEL_INCLUDE_REASONING=1 includes available reasoning with credentials still redacted. Sentinels contain the answer and tool inputs and are kept for 7 days. DSH's ~/.dsh/sessions stores full reasoning.
 

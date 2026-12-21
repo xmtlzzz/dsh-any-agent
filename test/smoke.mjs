@@ -160,13 +160,13 @@ try {
   check('审批策略按档位推导为 auto-deny', startRes?.structuredContent?.on_approval === 'auto-deny');
   check('进程活着', startRes?.structuredContent?.alive === true);
   check(
-    '思考深度默认 max（ACP 自身默认是 Provider default）',
-    startRes?.structuredContent?.reasoning_effort === 'max',
+    '思考深度默认 medium（ACP 自身默认是 Provider default）',
+    startRes?.structuredContent?.reasoning_effort === 'medium',
     String(startRes?.structuredContent?.reasoning_effort),
   );
   check(
     '思考深度确实套用到了会话上',
-    (startRes?.structuredContent?.config_applied ?? []).some((x) => x.includes('思考深度=max')),
+    (startRes?.structuredContent?.config_applied ?? []).some((x) => x.includes('思考深度=medium')),
     JSON.stringify(startRes?.structuredContent?.config_applied),
   );
   check(

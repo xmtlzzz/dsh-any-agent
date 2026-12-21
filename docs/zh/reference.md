@@ -39,7 +39,7 @@ DSH 主目录、profile、状态文件、哨兵目录、审核目录、live 目�
 | `DSH_MCP_LANG` | 跟随系统 | 语言：`zh` 或 `en`。管两处 —— `watch` / `dashboard` / `doctor` 等 CLI 的界面，以及调用方看到的文字：工具标题、工具描述、参数描述、服务说明、工具返回正文与报错信息。未设置时依次看 `LC_ALL` / `LC_MESSAGES` / `LANG`、系统区域设置；命令行 `--lang` 优先于它 |
 | `DSH_MCP_PERMISSION` | `workspace-write` | `dsh_start` 未指定时的权限档。将其设为 `danger-full-access` 本身即表示机器侧允许完全权限；默认档是其他档位、仅需个别会话使用完全权限时，另设 `DSH_MCP_ALLOW_FULL_ACCESS=1` |
 | `DSH_MCP_ALLOW_FULL_ACCESS` | `0` | 是否允许 `permission=danger-full-access`。默认拒绝：该档把整机写权限交给调用方 |
-| `DSH_MCP_REASONING_EFFORT` | `max` | 默认思考深度 |
+| `DSH_MCP_REASONING_EFFORT` | `medium` | 默认思考深度（`default` / `low` / `medium` / `high` / `xhigh` / `max`；空串或非法值回落 `medium`；按任务复杂度动态选档见下文） |
 | `DSH_MCP_PROMPT_TIMEOUT_MS` | `0`（不设超时） | **仅 `wait=true` 时**的等待上限；到期只转后台，不取消回合 |
 | `DSH_MCP_WATCHDOG_AFTER_MS` | `900000`（15 分钟） | 回合开始多久后看门狗才开始判"卡住"。`0` = 关掉卡住判定 |
 | `DSH_MCP_WATCHDOG_GRACE_MS` | `5000`（5 秒） | 看门狗发出取消后等待 ACP 响应的时间。超时会隔离并终止该 ACP 进程，记录 `watchdog_timeout`。同一共享进程上的其他回合也会中断。 |
@@ -56,3 +56,10 @@ DSH 主目录、profile、状态文件、哨兵目录、审核目录、live 目�
 | `DSH_MCP_REAP_INTERVAL_MS` | `30000` | 空闲回收器多久检查一次。低于安全下限的值会回落到默认值 |
 | `DSH_MCP_LOG` | `silent` | `silent` / `info` / `debug` |
 | `DSH_MCP_LOG_STDERR` | 未设置 | `1` 才转发 DSH 原始 stderr |
+
+## 诊断、心跳与审核提示
+
+- **`DSH_MCP_REASONING_EFFORT` 默认 `medium`，按任务复杂度动态选档**：本服务在每次 `session/new` 与 `session/resume` 后显式下发所选档位（ACP 自身默认是空串 = "Provider default"；传 `reasoning_effort: "default"` 可还原 Provider default，不额外套用）。建议矩阵：`low` = 1–2 文件小改动、定向编译/lint 报错修复、文案/注释修改、只读冒烟检查；`medium`（默认）= 常规功能开发、CLI/测试、文档同步、清晰重构；`high` = 跨模块架构改造、系统底层/Win32/FFI/unsafe/COM/GDI、安全边界解析/沙箱、复杂状态机；`xhigh` / `max` = 极少数高难疑难排查（并发竞态、内存/句柄泄漏、密码学/协议边界；保持单会话单目标）。
+- **思考期心跳观测**：`dsh_status` 与 `dsh_list`（含 `only_running=true`）对活跃会话返回 `phase`（`thinking` / `tool` / `answer` / `waiting_approval`，空闲为 `null`）以及轻量心跳 `thinking_chars`、`last_thinking_ago_s`（只含思考字符数与距最近思考块的秒数，**不含思考正文**）。
+- **工作区 ACL 预检**：`dsh_doctor` 支持可选参数 `cwd`，终端对应 `dsh-any-agent doctor --cwd <dir>`（可与 `--json`、`--lang zh|en` 同用）。传入 `cwd` 时追加 `workspace_acl` 检查：Windows 上解析 Junction 真实路径并核对当前账户（含 UAC 拆分令牌语义）是否有效拥有 `WRITE_DAC`，缺失或被拒绝时给出可回滚的 `icacls /save` → `icacls /grant "<账户>:(OI)(CI)F"` → `/restore` 修复命令以及父目录批量修复提示；非 Windows 只校验目录存在。
+- **回合结果提示**：0 步快速失败（或启动失败）命中 HTTP 401/402 鉴权/余额错误时，结果挂载 `route_hint`（只列当前 profile 中其他可用路由名，不含密钥/URL）；工具或错误命中 Windows 沙箱 `SetNamedSecurityInfoW` error 5 时挂载 `sandbox_acl_hint`；本轮改动 `.iss` / `.isl` / `.ps1` / `.psm1` / `.psd1` 且 UTF-8 BOM 状态相对回合前/HEAD 变化时挂载 `bom_changes`（需要每回合 Git 快照可用）。三者都会进入审核单清单、`renderSendResult` 与 `dsh_get`。

@@ -10,7 +10,7 @@ import { createHandlers } from './tools.mjs';
 import { localizeToolDefs } from './tool-defs.mjs';
 import { INSTRUCTIONS_EN } from './tool-defs.en.mjs';
 import { L, LANG } from './lang.mjs';
-import { DEFAULT_PERMISSION, PKG_VERSION, defaultApprovalPolicy } from './config.mjs';
+import { DEFAULT_PERMISSION, DEFAULT_REASONING_EFFORT, PKG_VERSION, defaultApprovalPolicy } from './config.mjs';
 import { LineDecoder } from './line-decoder.mjs';
 import { withLiveClient } from './live.mjs';
 import { isObject, schemaIssue } from './tool-schema.mjs';
@@ -58,7 +58,7 @@ export const INSTRUCTIONS = `本服务把 DeepSeek Harness (DSH) 当作可长期
 
 【写锁】一个会话同时只能有一个写者。撞上 "already owned by an active write handle"（或笼统的 Internal error）时别重试，先看 dsh_status 的 lock_holder：stale-mcp → dsh_takeover；live-mcp → 那边 dsh_release，确需再 dsh_takeover(force=true)；none 多半是 GUI 持有 → 请用户重启 DSH 桌面版 / \`dsh web\` 释放（切换会话不会释放），本服务绝不杀 GUI。
 
-【默认值】权限 ${DEFAULT_PERMISSION}，审批上限 ${defaultApprovalPolicy(DEFAULT_PERMISSION)}；read-only 强制 auto-deny（分析不信任样本用它）。思考默认隐藏（reasoning='full' 才返回），思考深度默认 max（reasoning_effort 可调低）。
+【默认值】权限 ${DEFAULT_PERMISSION}，审批上限 ${defaultApprovalPolicy(DEFAULT_PERMISSION)}；read-only 强制 auto-deny（分析不信任样本用它）。思考默认隐藏（reasoning='full' 才返回），思考深度默认 ${DEFAULT_REASONING_EFFORT}。按任务复杂度在 dsh_start 动态选 reasoning_effort（low/medium/high/xhigh/max：小改动低档、常规开发中档、系统底层/安全边界高档，疑难排查才用 xhigh/max）。
 
 【隐私】日志和注册表不写思考正文。完成哨兵默认省略思考正文，DSH_MCP_SENTINEL_INCLUDE_REASONING=1 可启用，仍会对常见凭据脱敏。哨兵含回答与工具输入，保留 7 天。DSH 自己的 ~/.dsh/sessions 保存完整思考正文。`;
 
@@ -161,7 +161,7 @@ export function createMcpServer({
   /**
    * 调用方带了 progressToken 才发进度通知（MCP 的约定：不带就是不想要）。
    * 只有会阻塞的调用才等得到第一条：dsh_send(wait=true) 与 dsh_interject。
-   * 内容只有已等时长、当前工具名和本轮已产出字数 —— 不含命令、路径或正文。
+   * 内容只有已等时长、当前工具名、思考字符数与本轮已产出字数 —— 不含命令、路径或正文。
    * 返回一个停止函数。
    */
   function startProgress(token, args) {
@@ -172,6 +172,7 @@ export function createMcpServer({
       const conv = hub?.conversations?.get?.(args?.conversation_id);
       const bits = [Math.round((Date.now() - startedAt) / 1000) + 's'];
       if (conv?.currentTool) bits.push(String(conv.currentTool));
+      if (!conv?.currentTool && conv?.turnThinkingChars > 0) bits.push(`thinking ${conv.turnThinkingChars} chars`);
       if (conv?.turnOutChars) bits.push(conv.turnOutChars + ' chars');
       progress += 1;
       write({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken: token, progress, message: bits.join(' | ') } });

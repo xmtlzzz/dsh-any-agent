@@ -548,7 +548,7 @@ export class Hub {
         });
       }
       await conv.recordChildProcess(proc);
-      // 套用会话级配置（思考深度默认 max；ACP 自己的默认是 Provider default）
+      // 套用会话级配置（思考深度默认 medium；ACP 自己的默认是 Provider default）
       conv.lastConfigApplied = await applySessionConfig(proc, res.sessionId, conv.cfg);
       // ★ 无效的 provider/model 必须 fail fast：旧行为是建出会话、静默回退
       //   profile 默认模型，调用方以为指定模型已生效。这里在外层 catch 停止进程，

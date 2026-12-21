@@ -53,7 +53,8 @@ if (!subcommand && help) {
     '  dsh-any-agent team status     show the effective team mode\n' +
     '  dsh-any-agent daemon status   list resident daemon processes and their status\n' +
     '  dsh-any-agent daemon stop     stop active resident daemon processes\n' +
-    '  dsh-any-agent doctor [--json] [--lang zh|en]   check DSH, profile, and routing\n' +
+    '  dsh-any-agent doctor [--json] [--lang zh|en] [--cwd <dir>]\n' +
+    '                                               check DSH, profile, routing, and workspace ACL\n' +
     '  dsh-any-agent setup [--help]       configure MCP clients\n' +
     '  dsh-any-agent restore [--help]     restore client configuration backups\n' +
     '  dsh-any-agent workspaces [--help]  inspect or repair workspace registration\n' +
@@ -99,6 +100,8 @@ if (script) {
 async function doctor(args) {
   const json = args.includes('--json');
   let invalidLang = false;
+  let invalidCwd = false;
+  let cwd;
   let unknown;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -107,16 +110,31 @@ async function doctor(args) {
       if (arg === '--lang' && lang && !lang.startsWith('-')) i++;
       if (lang === 'zh' || lang === 'en') process.env.DSH_MCP_LANG = lang;
       else invalidLang = true;
+    } else if (arg === '--cwd' || arg.startsWith('--cwd=')) {
+      let value = '';
+      if (arg === '--cwd') {
+        const next = args[i + 1];
+        if (next !== undefined && !next.startsWith('-')) {
+          value = next;
+          i++;
+        }
+      } else {
+        value = arg.slice('--cwd='.length);
+      }
+      if (!value || !value.trim()) invalidCwd = true;
+      else cwd = value;
     } else if (arg !== '--json' && arg !== '--help' && arg !== '-h') {
       unknown ??= arg;
     }
   }
   const { L } = await import('../src/lang.mjs');
-  const usage = L('用法', 'Usage') + ': dsh-any-agent doctor [--json] [--lang zh|en]\n';
-  if (invalidLang || unknown !== undefined) {
+  const usage = L('用法', 'Usage') + ': dsh-any-agent doctor [--json] [--lang zh|en] [--cwd <dir>]\n';
+  if (invalidLang || invalidCwd || unknown !== undefined) {
     const error = invalidLang
       ? L('--lang 必须指定 zh 或 en', '--lang requires zh or en')
-      : L(`未知选项: ${unknown}`, `Unknown option: ${unknown}`);
+      : invalidCwd
+        ? L('--cwd 需要非空目录路径', '--cwd requires a non-empty directory path')
+        : L(`未知选项: ${unknown}`, `Unknown option: ${unknown}`);
     if (json) process.stdout.write(JSON.stringify({ ok: false, verdict: 'error', error, checks: [] }) + '\n');
     else process.stderr.write(error + '\n' + usage);
     return 2;
@@ -126,7 +144,7 @@ async function doctor(args) {
     return 0;
   }
   const { runDoctor } = await import('../src/doctor.mjs');
-  const res = await runDoctor({ conversations: new Map(), hosts: new Map(), runtime: { mode: 'cli' } });
+  const res = await runDoctor({ conversations: new Map(), hosts: new Map(), runtime: { mode: 'cli' } }, { cwd });
   process.stdout.write((json ? JSON.stringify(res.structured, null, 2) : res.text) + '\n');
   return res.structured.ok ? 0 : 1;
 }

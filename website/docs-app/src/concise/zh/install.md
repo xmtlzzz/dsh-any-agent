@@ -31,7 +31,7 @@ dsh-any-agent-setup --yes    # 确认后写入配置（写前自动生成 .bak-d
 
 ## 安装自检
 
-1. **终端离线体检**：运行 `dsh-any-agent doctor`（支持 `--json`、`--lang zh|en`），确认探测到的 DSH 入口、Node 运行时、profile 与常驻进程状态。
+1. **终端离线体检**：运行 `dsh-any-agent doctor`（支持 `--json`、`--lang zh|en` 与 `--cwd <目录>`），确认探测到的 DSH 入口、Node 运行时、profile 与常驻进程状态；Windows `workspace-write` 工作区可加 `--cwd` 预检目录 ACL。
 2. **客户端连通检查**：重连 MCP 客户端后调用 `dsh_doctor`（不消耗模型调用），核对 `dsh_bin`、`dsh_runtime` 与 `profile`。
 3. **端到端短任务验证**：在客户端打开一个项目目录（避免直接选家目录，Windows ACL 沙箱要求临时目录在工作区外），发送：
 

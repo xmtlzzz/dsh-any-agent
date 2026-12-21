@@ -105,7 +105,7 @@ try {
     const start = await client.callTool('dsh_start', { cwd: j.ws, permission: 'danger-full-access' }, 180_000);
     const id = start?.structuredContent?.conversation_id;
     check(`${j.key}: 会话已建`, !!id, McpClient.text(start).slice(0, 140));
-    check(`${j.key}: 思考深度=max`, start?.structuredContent?.reasoning_effort === 'max');
+    check(`${j.key}: 思考深度=medium`, start?.structuredContent?.reasoning_effort === 'medium');
     started.push({ ...j, id });
   }
 

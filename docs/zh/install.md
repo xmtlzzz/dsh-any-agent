@@ -37,7 +37,7 @@ dsh --profile dsh-mcp --from-default-profile acp
 > ⚠️ **这里有两个坑**（都是踩出来的）：
 >
 > 1. **ACP 的模型不走 `agent-default-model`**，而是读 `dsh-acp` 插件自己的 `config.provider` / `config.model` —— 而 `acp` bundle 把它硬编码成了 `deepseek-official`。不覆盖 `acp` 这一行，会话会静默跑在错误的 provider 上，报 `no API key for provider route "deepseek-official"`。
-> 2. **ACP 的 `reasoning_effort` 默认是空串**（= "Provider default"），不是最大档。本服务在每次 `session/new` 以及每次 `session/resume` 之后都会显式设成 `max` —— 因为新进程不会记住上一次的选择。
+> 2. **ACP 的 `reasoning_effort` 默认是空串**（= "Provider default"），不是最大档。本服务在每次 `session/new` 以及每次 `session/resume` 之后都会显式设成默认 `medium`（可用 `DSH_MCP_REASONING_EFFORT` 覆盖；传 `reasoning_effort="default"` 可还原 Provider default），并按任务复杂度在 `dsh_start` 动态选 `low`/`medium`/`high`/`xhigh`/`max` —— 因为新进程不会记住上一次的选择。
 
 </details>
 
@@ -282,7 +282,7 @@ tool_timeout_sec = 120.0
 
 ### 3. 自检
 
-1. 可以先在终端直接运行 `dsh-any-agent doctor`（支持 `--json` 与 `--lang zh|en`）检查 DSH 安装、运行时、profile 与常驻进程状态，无需先打开 MCP 客户端。
+1. 可以先在终端直接运行 `dsh-any-agent doctor`（支持 `--json`、`--lang zh|en` 与 `--cwd <dir>`）检查 DSH 安装、运行时、profile 与常驻进程状态，无需先打开 MCP 客户端；Windows `workspace-write` 工作区可加 `--cwd` 预检目录 ACL。
 2. 在客户端重新连接 MCP 服务，调用 `dsh_doctor`。能拿到结果就说明 MCP 已连通。看 `dsh_bin` 和 `dsh_runtime` 确认选中的 DSH 及其运行时，再看 `profile` 确认路由配置。这一步不会请求模型。
 3. 如果也想验证模型，在客户端打开一个空目录，发送下面这段话。它会发起一次短的 DSH 模型请求。回合结束并返回 `OK`，就说明能派活并拿到结果。
 

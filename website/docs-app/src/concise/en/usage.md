@@ -38,6 +38,8 @@ dsh-any-agent dashboard --export <conv> # export token-free offline HTML snapsho
 
 Defaults to `reasoning=hide` (returns character count and duration stats only to protect caller context). Pass `marker`, `summary`, or `full` per call when needed, or `dsh_read(include_reasoning=true)` for the active turn only. Stored sentinels omit reasoning by default; see [Permissions & Privacy](/docs/en/security/).
 
+Reasoning effort defaults to `medium` and can be chosen dynamically in `dsh_start` as `low`/`medium`/`high`/`xhigh`/`max` by task complexity; `dsh_status`/`dsh_list` also expose `phase` and a counts-only reasoning heartbeat (`thinking_chars`/`last_thinking_ago_s`, never reasoning text). Turn results and review tickets flag 401/402 route switches, Windows sandbox ACL fixes, and UTF-8 BOM changes when applicable.
+
 <div class="docs-github-more">
   <strong>Need complete Bash/PowerShell sentinel snippets, atomic publish guarantees, and recovery details?</strong>
   <a href="https://github.com/xmtlzzz/dsh-any-agent/blob/main/docs/en/usage.md" target="_blank" rel="noopener noreferrer">Read the full Tools &amp; Usage guide on GitHub ↗</a>

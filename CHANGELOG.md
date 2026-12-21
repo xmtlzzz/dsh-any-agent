@@ -9,9 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.8] — 2026-12-21
+
 - Added a bilingual "Recent releases" timeline to the homepage, generated from `website/src/releases.mjs` and capped at the latest four released versions by default, with a link to the full changelog.
 - Updated the website and bilingual docs with the actual DSH 0.3.0-rc.3 Node requirement (`^24.22.3 || >=26.13.1` from 0.2.3-alpha.1) and called out the new `dsh-any-agent wait` CLI on the homepage.
 - Verified compatibility with local Windows desktop DSH `0.3.0-rc.3`: all 43 offline suites (2,445 checks, including `test/smoke.mjs` 56/56) passed, and `DSH_COMPAT` now records the rc.3 full-suite run under 0.8.7. Real-provider model suites could not complete in this check because the provider account returned HTTP 402 (insufficient funds).
+- Changed the default reasoning effort from `max` to `medium` (`DEFAULT_REASONING_EFFORT` fallback when `DSH_MCP_REASONING_EFFORT` is unset or invalid) while preserving the `DSH_MCP_REASONING_EFFORT` override, added dynamic per-task selection guidance (`low`/`medium`/`high`/`xhigh`/`max`) to the bilingual `dsh_start.reasoning_effort` descriptions and server instructions, and surfaced `effort=...` in `dsh_doctor`'s `config` check.
+- Added reasoning-phase liveness observability: `dsh_status` and `dsh_list` now expose `phase` (`thinking`/`tool`/`answer`/`waiting_approval`), `thinking_chars`, and `last_thinking_ago_s` without leaking reasoning text, and `progressToken` progress notifications include a text-only `thinking N chars` heartbeat during pure thinking phases.
+- Added Windows `workspace-write` sandbox ACL preflight and runtime repair hints: `dsh_doctor` accepts optional `cwd` (CLI `dsh-any-agent doctor --cwd <dir>`) and runs a `workspace_acl` check (SID-based non-elevated UAC determination, filters inherited-only `(IO)` ACEs, resolves Junctions via `realpathSync`, uses absolute `System32` tool paths against hijacking, and prints reversible `icacls /save` → `/grant` → parent `/restore` commands); turns hitting `SetNamedSecurityInfoW` error 5 automatically attach a redacted `sandbox_acl_hint` sentinel shown in review handoff, `renderSendResult`, and `dsh_get`.
+- Added fast-fail route hints and review BOM reminders: zero-step fast failures and startup failures matching HTTP 401/402 list available route names from `cordis.patch.yml` (no secrets or URLs, with distinct wording for multiple vs single routes) in `route_hint`; turns that modify `.iss`/`.isl`/`.ps1`/`.psm1`/`.psd1` with UTF-8 BOM changes (including >40 changed files and Git renames) attach `bom_changes` and remind reviewers to re-check.
+- Verified compatibility on local Windows desktop DSH `0.3.0-rc.4`: all 45 offline suites (**2,666** checks) passed, including live `test/smoke.mjs` 56/56; the website Astro build (26 pages) and 53 tests passed. `test/contract.snapshot.json` gained only the backward-compatible optional parameter `dsh_doctor.cwd` (`SENTINEL_SCHEMA=1` unchanged).
 
 ## [0.8.7] — 2026-12-16
 
@@ -1822,7 +1829,8 @@ First public release, published to npm as [`dsh-any-agent`](https://www.npmjs.co
   profiles, sessions and client configs. The product name changed; the on-disk
   contract did not. See the README FAQ.
 
-[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.7...HEAD
+[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.8...HEAD
+[0.8.8]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.7...v0.8.8
 [0.8.7]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.6...v0.8.7
 [0.8.6]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.5...v0.8.6
 [0.8.5]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.4...v0.8.5

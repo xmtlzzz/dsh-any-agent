@@ -38,6 +38,8 @@ dsh-any-agent dashboard --export <conv>  # 导出无 token 离线 HTML 快照
 
 默认 `reasoning=hide`（只返回字数与耗时统计，节省上下文）；需要时可按调用调为 `marker` / `summary` / `full`，或用 `dsh_read(include_reasoning=true)` 仅查看当前进行中回合的实时思考。完成哨兵默认同样省略思考正文，详见[权限与隐私](/docs/security/)。
 
+思考深度默认 `medium`，可在 `dsh_start` 按任务复杂度动态选 `low`/`medium`/`high`/`xhigh`/`max`；`dsh_status`/`dsh_list` 还提供 `phase` 与只含统计的思考心跳（`thinking_chars`/`last_thinking_ago_s`，不含思考正文）。回合结果与审核单会按需附带 401/402 路由切换、Windows 沙箱 ACL 修复与 UTF-8 BOM 变更提示。
+
 <div class="docs-github-more">
   <strong>需要完整哨兵等待脚本（Bash / PowerShell）、原子发布与重连恢复细节？</strong>
   <a href="https://github.com/xmtlzzz/dsh-any-agent/blob/main/docs/zh/usage.md" target="_blank" rel="noopener noreferrer">在 GitHub 阅读完整工具与用法指南 ↗</a>

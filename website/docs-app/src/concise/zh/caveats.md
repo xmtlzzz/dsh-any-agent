@@ -27,6 +27,9 @@
 | MCP 提示写锁被占且 `lock_holder=none` | DSH GUI 占着空闲写句柄 | 重启 DSH 桌面端 / `dsh web`（MCP 绝不强杀 GUI 进程） |
 | 后台等待哨兵一直卡住 | 手工改坏了 Windows/POSIX 路径 | 直接使用回执里的 `sentinel_file_posix` / `sentinel_wait_*` |
 | `git_snapshot_incomplete: true` 或 `interrupted` | 回合曾被中断或快照未完成 | 先检查工作区实际文件状态，再决定是否用新键重派 |
+| `SetNamedSecurityInfoW` error 5 / `Access is denied` | Windows 非提权 UAC 下 `workspace-write` 工作区 ACL 未给当前账户有效 `WRITE_DAC` | 用 `dsh_doctor(cwd=...)` / `dsh-any-agent doctor --cwd <目录>` 预检，按提示备份并 `icacls` 授权后重试 |
+| HTTP 401 / 402 鉴权或余额快速失败 | 当前路由凭据无效或账户余额不足 | 查看结果/审核单的 `route_hint`，用 `dsh_start` 切换其他路由或修改 `cordis.patch.yml` |
+| 审核单提示 UTF-8 BOM 变更 | `apply_patch` 等改动了 BOM 敏感文件（`.iss`/`.isl`/`.ps1`/`.psm1`/`.psd1`） | 复核受影响文件编码，按需恢复 BOM |
 
 <div class="docs-github-more">
   <strong>需要全部 9 章踩坑分析、内存与回收实测数据、GUI 写锁 A/B 验证与提示词建议？</strong>

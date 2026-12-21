@@ -107,6 +107,39 @@ export function buildReviewChecklist({ result = {}, permission = null } = {}) {
       }); work out the impact and decide whether to dispatch again.`,
     ));
   }
+  if (result.route_hint) {
+    items.push(L(
+      `本轮疑似命中鉴权或余额错误；请按可用路由切换后重试（把提示里的 provider/model 传给 dsh_start，或修改 cordis.patch.yml）：${String(result.route_hint)}`,
+      `This turn likely hit an auth or billing error; switch to an available route and retry (pass the provider/model from the hint below to dsh_start, or edit cordis.patch.yml): ${String(result.route_hint)}`,
+    ));
+  }
+  if (Array.isArray(result.bom_changes) && result.bom_changes.length) {
+    const list = result.bom_changes
+      .map((c) => {
+        const path = String(c?.path ?? '');
+        const direction = c?.before === true && c?.after === false
+          ? L('BOM 已丢失', 'BOM stripped')
+          : c?.before === false && c?.after === true
+            ? L('新增 BOM', 'BOM added')
+            : `${String(c?.before)} → ${String(c?.after)}`;
+        return `${path}(${direction})`;
+      })
+      .join(', ');
+    items.push(L(
+      `UTF-8 BOM 变更复核: ${list}。apply_patch 会剥离 UTF-8 BOM；请复核受影响文件的编码，并按需恢复 BOM（例如 .iss/.isl 安装脚本或 .ps1 脚本）。`,
+      `Review UTF-8 BOM changes: ${list}. apply_patch strips UTF-8 BOM; verify the encoding of the affected files and restore the BOM if needed (e.g. .iss/.isl installer scripts or .ps1 scripts).`,
+    ));
+  }
+  if (result.sandbox_acl_hint) {
+    items.push(L(
+      '本轮遇到 Windows 沙箱 ACL 权限问题（SetNamedSecurityInfoW error 5）：' +
+        '先备份再按下面的命令授予当前账户 WRITE_DAC，修复后重试；也可用 dsh_doctor(cwd=...) 预检（cwd 填工作区目录）。\n' +
+        String(result.sandbox_acl_hint),
+      'This turn hit a Windows sandbox ACL permission problem (SetNamedSecurityInfoW error 5): ' +
+        'back up and grant WRITE_DAC to the current account with the commands below, then retry; or preflight with dsh_doctor(cwd=...) (pass the workspace directory as cwd).\n' +
+        String(result.sandbox_acl_hint),
+    ));
+  }
   if (result.watchdog && typeof result.watchdog === 'object') {
     const w = result.watchdog;
     const min = (ms) => Math.round((Number(ms) || 0) / 60000);
@@ -178,6 +211,9 @@ export function buildReviewTicket({
     : (result?.diff_stat?.entries ?? []);
   if (Array.isArray(changedEntries) && changedEntries.length) {
     evidence.changed_entries = changedEntries.slice(0, 12);
+  }
+  if (Array.isArray(result?.bom_changes) && result.bom_changes.length) {
+    evidence.bom_changes = result.bom_changes;
   }
   return {
     review_id: reviewIdForRun(runId),

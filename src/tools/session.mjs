@@ -25,6 +25,16 @@ function attentionText(attention) {
   return null;
 }
 
+function phaseText(phase) {
+  return phase ? L(`阶段=${phase}`, `phase=${phase}`) : null;
+}
+
+function thinkingText(chars, agoS) {
+  if (!(chars > 0)) return null;
+  const ago = agoS != null ? L(`(${agoS}s前)`, ` (${agoS}s ago)`) : '';
+  return L(`思考=${chars}字${ago}`, `thinking=${chars} chars${ago}`);
+}
+
 export function createSessionHandlers(hub, { projectDir = null } = {}) {
   return {
     async dsh_start(args, { signal = undefined, modern = undefined } = {}) {
@@ -151,6 +161,8 @@ export function createSessionHandlers(hub, { projectDir = null } = {}) {
           const extra = [
             L(`已跑${sec}s`, `${sec}s so far`),
             c.current_tool ? L(`工具=${c.current_tool}`, `tool=${c.current_tool}`) : null,
+            phaseText(c.phase),
+            thinkingText(c.thinking_chars, c.last_thinking_ago_s),
             c.out_chars ? L(`本轮输出=${c.out_chars}字`, `output this turn=${c.out_chars} chars`) : null,
           ].filter(Boolean);
           bits.push(L(`🔵进行中(${extra.join(', ')})`, `🔵running (${extra.join(', ')})`));
@@ -318,6 +330,10 @@ export function createSessionHandlers(hub, { projectDir = null } = {}) {
         const sec = ((snap.running_ms ?? 0) / 1000).toFixed(1);
         bits.push(L(`已跑=${sec}s`, `running for=${sec}s`));
         if (snap.current_tool) bits.push(L(`当前工具=${snap.current_tool}`, `current tool=${snap.current_tool}`));
+        const phase = phaseText(snap.phase);
+        if (phase) bits.push(phase);
+        const thinking = thinkingText(snap.thinking_chars, snap.last_thinking_ago_s);
+        if (thinking) bits.push(thinking);
         bits.push(L(`本轮输出=${snap.out_chars ?? 0}字`, `output this turn=${snap.out_chars ?? 0} chars`));
         if (snap.since_progress_ms != null) {
           const q = (snap.since_progress_ms / 1000).toFixed(0);
@@ -373,6 +389,9 @@ export function createSessionHandlers(hub, { projectDir = null } = {}) {
           busy: snap.busy,
           current_tool: snap.current_tool,
           tool_elapsed_ms: snap.tool_elapsed_ms,
+          phase: snap.phase,
+          thinking_chars: snap.thinking_chars,
+          last_thinking_ago_s: snap.last_thinking_ago_s,
           out_chars: snap.out_chars,
           running_ms: snap.running_ms,
           since_progress_ms: snap.since_progress_ms,
@@ -408,8 +427,9 @@ export function createSessionHandlers(hub, { projectDir = null } = {}) {
       };
     },
 
-    async dsh_doctor() {
-      return runDoctor(hub);
+    /** @param {any} [args] */
+    async dsh_doctor(args = {}) {
+      return runDoctor(hub, { cwd: args?.cwd });
     },
   };
 }

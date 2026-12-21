@@ -6,10 +6,51 @@
  * `gitStatus` / `sameWorkspaceSnapshot`，外部的导入路径不变。
  */
 
-import { lstatSync, readdirSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { closeSync, lstatSync, openSync, readSync, readdirSync } from 'node:fs';
+import { extname, join, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { execGit } from './git-executable.mjs';
+
+/** 对 UTF-8 BOM 敏感的文件类型（安装脚本 / PowerShell）。 */
+export const BOM_SENSITIVE_EXTS = new Set(['.iss', '.isl', '.ps1', '.psm1', '.psd1']);
+
+/** 扩展名大小写不敏感地判断路径是否属于 BOM 敏感类型。 */
+export function isBomSensitivePath(relPath) {
+  if (typeof relPath !== 'string' || !relPath) return false;
+  return BOM_SENSITIVE_EXTS.has(extname(relPath).toLowerCase());
+}
+
+/** 字节流前 3 字节是否为 UTF-8 BOM（EF BB BF）。 */
+function isUtf8BomBytes(value) {
+  if (typeof value === 'string') return value.charCodeAt(0) === 0xfeff;
+  if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
+    return value.length >= 3 && value[0] === 0xef && value[1] === 0xbb && value[2] === 0xbf;
+  }
+  return false;
+}
+
+/**
+ * 只读文件前 3 字节判断是否有 UTF-8 BOM。
+ * 文件不存在/不可读/不足 3 字节时返回 null（不足 3 字节视为无 BOM 也可，但读失败统一 null）。
+ * @param {string} filePath
+ * @returns {boolean | null}
+ */
+export function hasUtf8Bom(filePath) {
+  let fd = null;
+  try {
+    fd = openSync(filePath, 'r');
+    const buf = Buffer.allocUnsafe(3);
+    const n = readSync(fd, buf, 0, 3, 0);
+    if (n < 3) return false;
+    return buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) {
+      try { closeSync(fd); } catch {}
+    }
+  }
+}
 
 /**
  * 两次 workspace 快照是否表示同一组工作区变更。
@@ -55,14 +96,21 @@ const byString = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
  *
  * @param {{ changed_files?: number, entries?: string[], _pathDigests?: any } | null | undefined} before
  * @param {{ changed_files?: number, entries?: string[], _pathDigests?: any } | null | undefined} after
- * @returns {{ changed_files: number, entries: string[] } | null}
+ * @returns {{ changed_files: number, entries: string[], _allEntries?: string[] } | null}
  */
 export function diffWorkspaceSnapshots(before, after) {
   if (!after) return null;
   if (!before) {
-    return { changed_files: after.changed_files ?? 0, entries: (after.entries ?? []).slice(0, 40) };
+    const raw = Array.isArray(after.entries) ? after.entries : [];
+    const out = { changed_files: after.changed_files ?? 0, entries: raw.slice(0, 40) };
+    Object.defineProperty(out, '_allEntries', { value: raw, enumerable: false });
+    return out;
   }
-  if (sameWorkspaceSnapshot(before, after)) return { changed_files: 0, entries: [] };
+  if (sameWorkspaceSnapshot(before, after)) {
+    const out = { changed_files: 0, entries: [] };
+    Object.defineProperty(out, '_allEntries', { value: [], enumerable: false });
+    return out;
+  }
 
   const beforeDigests = toDigestMap(before._pathDigests);
   const afterDigests = toDigestMap(after._pathDigests);
@@ -97,7 +145,10 @@ export function diffWorkspaceSnapshots(before, after) {
   }
 
   const entries = [...new Set(diff)].sort(byString);
-  return { changed_files: entries.length, entries: entries.slice(0, 40) };
+  const out = { changed_files: entries.length, entries: entries.slice(0, 40) };
+  // 非枚举保留未截断的全量差异条目，供 BOM 检测等内部消费；JSON 序列化与展示不变。
+  Object.defineProperty(out, '_allEntries', { value: entries, enumerable: false });
+  return out;
 }
 
 const GIT_TIMEOUT_MS = 8000;
@@ -264,6 +315,8 @@ export async function gitStatus(cwd) {
       headOid(cwd),
     ]);
     const rows = parsePorcelainZ(statusOut);
+    // git 输出的是 `C:/...` 风格，统一成原生分隔符，后面 startsWith 才不会误判越界。
+    const root = resolve(String(rootOut ?? '').trim() || cwd);
     // ★ HEAD 参与指纹：回合内“改完就提交”前后都是干净状态，只看状态行会判成没变（审计 A05）。
     // ★ 干净的仓库返回“0 个改动”的快照，而不是 null：null 专指“拿不到快照”（非 git 目录、
     //   git 不可用、总开关关闭）。以前两者混用，一轮把唯一的改动删干净时就会出现
@@ -274,10 +327,10 @@ export async function gitStatus(cwd) {
       const snap = { changed_files: 0, entries: [], fingerprint };
       // 非枚举：JSON 序列化（哨兵 / contract 快照）与现有断言完全看不到它。
       Object.defineProperty(snap, '_pathDigests', { value: new Map(), enumerable: false });
+      Object.defineProperty(snap, '_bomStates', { value: new Map(), enumerable: false });
+      Object.defineProperty(snap, '_root', { value: root, enumerable: false });
       return snap;
     }
-    // git 输出的是 `C:/...` 风格，统一成原生分隔符，后面 startsWith 才不会误判越界。
-    const root = resolve(String(rootOut ?? '').trim() || cwd);
 
     // 状态行按路径排序后参与指纹，避免依赖 git 的输出顺序。
     const sorted = rows
@@ -300,6 +353,8 @@ export async function gitStatus(cwd) {
     const entries = [];
     /** @type {Map<string, string>} */
     const pathDigests = new Map();
+    /** @type {Map<string, boolean | null>} */
+    const bomStates = new Map();
     const rootPrefix = root.endsWith(sep) ? root : root + sep;
     for (const row of sorted) {
       const display = row.orig ? `${row.status} ${row.orig} -> ${row.path}` : `${row.status} ${row.path}`;
@@ -321,6 +376,7 @@ export async function gitStatus(cwd) {
       // 只有未跟踪目录需要递归；已跟踪条目（含子模块）看 lstat 即可。
       hashPathStat(hash, full, cleanPath, row.status === '??' ? budget : null, entryHash);
       pathDigests.set(display, `${row.status}\0${entryHash.digest('hex')}`);
+      if (isBomSensitivePath(cleanPath)) bomStates.set(cleanPath, hasUtf8Bom(full));
     }
 
     const snap = {
@@ -329,8 +385,108 @@ export async function gitStatus(cwd) {
       fingerprint: hash.digest('hex'),
     };
     Object.defineProperty(snap, '_pathDigests', { value: pathDigests, enumerable: false });
+    Object.defineProperty(snap, '_bomStates', { value: bomStates, enumerable: false });
+    Object.defineProperty(snap, '_root', { value: root, enumerable: false });
     return snap;
   } catch {
     return null;
   }
+}
+
+/**
+ * 从本轮增量展示行里取出需要检测 BOM 的路径与状态。
+ * 跳过 cleaned（已删/清理）与删除状态（含 D），并只保留扩展名命中的路径。
+ * @param {unknown} entry
+ * @returns {{ status: string, path: string, orig: string | null } | null}
+ */
+function parseTurnChangedEntry(entry) {
+  if (typeof entry !== 'string' || !entry) return null;
+  if (entry.startsWith('cleaned ')) return null;
+  // 格式形如 ` M a/b.iss` / `?? a/b.iss` / `R  old -> new.iss`：XY + 空格 + 路径。
+  if (entry.length < 4 || entry[2] !== ' ') return null;
+  const status = entry.slice(0, 2);
+  if (status.includes('D')) return null;
+  const rest = entry.slice(3);
+  if (!rest) return null;
+  const arrow = rest.lastIndexOf(' -> ');
+  const path = arrow >= 0 ? rest.slice(arrow + 4) : rest;
+  const orig = arrow >= 0 ? rest.slice(0, arrow) : null;
+  if (!path) return null;
+  return { status, path, orig };
+}
+
+/** HEAD 里某个路径的 blob 是否以 UTF-8 BOM 开头；任何异常静默视为 null。 */
+async function headHasUtf8Bom(cwd, relPath) {
+  try {
+    /** @type {any} */
+    const result = await execGit([...GIT_SAFE, 'cat-file', 'blob', `HEAD:${relPath}`], {
+      cwd,
+      encoding: 'buffer',
+      timeout: GIT_TIMEOUT_MS,
+      maxBuffer: GIT_MAX_BUFFER,
+      windowsHide: true,
+      env: gitEnv(),
+    });
+    return isUtf8BomBytes(result?.stdout);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 检测本轮对 BOM 敏感文件（.iss/.isl/.ps1/.psm1/.psd1）是否改变了 UTF-8 BOM。
+ *
+ * 没有命中任何敏感路径时直接返回 []，不启动任何额外 git 子进程。
+ * @param {string} cwd
+ * @param {any} before
+ * @param {any} after
+ * @param {string[] | null | undefined} turnChangedEntries
+ * @returns {Promise<Array<{ path: string, before: boolean, after: boolean }>>}
+ */
+export async function detectBomChanges(cwd, before, after, turnChangedEntries) {
+  if (!after || !Array.isArray(turnChangedEntries) || !turnChangedEntries.length) return [];
+  /** @type {Map<string, { status: string, path: string, orig: string | null }>} */
+  const targets = new Map();
+  for (const raw of turnChangedEntries) {
+    const parsed = parseTurnChangedEntry(raw);
+    if (!parsed || (!isBomSensitivePath(parsed.path) && !(parsed.orig && isBomSensitivePath(parsed.orig)))) continue;
+    if (!targets.has(parsed.path)) targets.set(parsed.path, parsed);
+  }
+  if (!targets.size) return [];
+
+  const root = typeof after._root === 'string' && after._root ? after._root : cwd;
+  const afterStates = after._bomStates instanceof Map ? after._bomStates : null;
+  const beforeStates = before && before._bomStates instanceof Map ? before._bomStates : null;
+  /** @type {Array<{ path: string, before: boolean, after: boolean }>} */
+  const changes = [];
+
+  for (const { status, path: relPath, orig } of targets.values()) {
+    const full = resolve(root, relPath);
+    const afterBom = afterStates?.has(relPath) ? afterStates.get(relPath) : hasUtf8Bom(full);
+    if (afterBom === null || afterBom === undefined) continue;
+
+    const headPath = orig ?? relPath;
+    let beforeBom;
+    if (beforeStates?.has(headPath)) {
+      beforeBom = beforeStates.get(headPath);
+    } else if (beforeStates?.has(relPath)) {
+      beforeBom = beforeStates.get(relPath);
+    } else if (status !== '??' && !status.includes('A')) {
+      // 回合前是干净的已跟踪文件：读 HEAD blob 的前 3 字节。
+      beforeBom = await headHasUtf8Bom(cwd, headPath);
+    } else {
+      beforeBom = null;
+    }
+    if (beforeBom === null || beforeBom === undefined) continue;
+    if (beforeBom !== afterBom) {
+      changes.push({
+        path: relPath,
+        before: beforeBom === true,
+        after: afterBom === true,
+      });
+    }
+  }
+
+  changes.sort((a, b) => byString(a.path, b.path));
+  return changes;
 }

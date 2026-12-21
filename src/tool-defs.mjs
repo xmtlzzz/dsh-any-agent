@@ -95,7 +95,12 @@ export const TOOL_DEFS = [
         reasoning_effort: {
           type: 'string',
           enum: REASONING_EFFORTS,
-          description: `思考深度，默认 ${DEFAULT_REASONING_EFFORT}。注意 ACP 自身的默认是"Provider default"（不设），本服务会显式设成 max。想省钱可调低。`,
+          description:
+            `思考深度，默认 ${DEFAULT_REASONING_EFFORT}（ACP 自身默认是"Provider default"不设，本服务会显式下发）。` +
+            '按任务复杂度动态选档：low = 1–2 文件小改动、定向编译/lint 报错修复、文案/注释修改、只读冒烟检查；' +
+            'medium（默认）= 常规功能开发、CLI/测试、文档同步、清晰重构；' +
+            'high = 跨模块架构改造、系统底层/Win32/FFI/unsafe/COM/GDI、安全边界解析/沙箱、复杂状态机；' +
+            'xhigh / max = 极少数高难疑难排查（并发竞态、内存/句柄泄漏、密码学/协议边界；保持单会话单目标）。',
         },
         review: {
           type: 'string',
@@ -218,7 +223,8 @@ export const TOOL_DEFS = [
     description:
       '列出会话及其运行状态，用来掌控多个会话实例。' +
       'state: running（正在跑回合）/ idle（进程活着但空闲）/ detached（进程没开，可 resume 复活）。' +
-      'running 的会话会带上已跑时长、当前工具、本轮已产出字数，并提示待决审批、慢工具或长时间无进展。' +
+      'running 的会话会带上已跑时长、当前工具、阶段 phase 与思考心跳 thinking_chars/last_thinking_ago_s（只含思考字符数与秒数，不含思考正文）、本轮已产出字数，' +
+      '并提示待决审批、慢工具或长时间无进展。' +
       '数据来自两路合并：本服务持有的 + DSH 磁盘上尚未打开的（DSH 的 session/list 会排除已打开的会话）。' +
       '想只看正在跑的，传 only_running=true；想看某个会话当前吐出的内容，接着用 dsh_read。',
     inputSchema: S({
@@ -478,6 +484,9 @@ export const TOOL_DEFS = [
         state: { type: 'string', enum: ['running', 'idle', 'detached'] },
         alive: { type: 'boolean' },
         busy: { type: 'boolean' },
+        phase: { type: ['string', 'null'] },
+        thinking_chars: { type: 'integer' },
+        last_thinking_ago_s: { type: ['integer', 'null'] },
         turns: { type: 'number' },
         pending_approvals: { type: 'array', items: { type: 'string' } },
         pending_approval_count: { type: 'integer' },
@@ -491,7 +500,9 @@ export const TOOL_DEFS = [
     annotations: READ_ONLY,
     description:
       '单个会话的轻量快照：读本服务内存里的实时状态，不拉起 DSH 进程。返回 state（running/idle/detached）、' +
-      '在跑时的当前工具与已产出字数、最近一次回合的 run_id/轮次/状态/审核状态、待决审批、队列长度，' +
+      '在跑时的当前工具、阶段 phase（thinking/tool/answer/waiting_approval）、思考心跳 thinking_chars/last_thinking_ago_s' +
+      '（只含思考字符数与距最近思考块的秒数，不含思考正文）与已产出字数、' +
+      '最近一次回合的 run_id/轮次/状态/审核状态、待决审批、队列长度，' +
       '并提示待决审批、慢工具或长时间无进展，' +
       '以及写锁持有者 lock_holder（撞锁时据此决定用 dsh_takeover 还是让对方 dsh_release）。' +
       '要回合的完整结果用 dsh_get，看正在跑的输出用 dsh_read，看所有会话用 dsh_list。',
@@ -543,8 +554,19 @@ export const TOOL_DEFS = [
     annotations: H(true, false, true, true),
     description:
       '只读体检：DSH 可执行文件与版本、profile 是否存在/漂移、状态文件、runs/locks 目录可写、孤儿锁、' +
-      '存储格式、常驻进程数量、当前会话数与 RSS、生效配置。只报告不修改；ok=false 表示存在 fail 项。',
-    inputSchema: S({}, []),
+      '存储格式、常驻进程数量、当前会话数与 RSS、生效配置。传入 cwd 时在 Windows 上还会预检该工作区的 ' +
+      'workspace-write 沙箱所需 WRITE_DAC NTFS ACL（含 UAC 拆分令牌说明与修复命令）。只报告不修改；ok=false 表示存在 fail 项。',
+    inputSchema: S(
+      {
+        cwd: {
+          type: 'string',
+          description:
+            '可选的工作区目录路径。传入后会在 Windows 上预检该目录（解析 Junction 真实路径）的 NTFS ACL 是否给当前账户 WRITE_DAC，' +
+            '提前发现 workspace-write 沙箱的 SetNamedSecurityInfoW error 5；其他平台只校验目录是否存在。',
+        },
+      },
+      [],
+    ),
   },
 ];
 

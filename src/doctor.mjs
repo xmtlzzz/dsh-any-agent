@@ -15,6 +15,7 @@ import { inspectRegistryLock, readRegistry } from './registry.mjs';
 import { join } from 'node:path';
 import {
   DEFAULT_PERMISSION,
+  DEFAULT_REASONING_EFFORT,
   DSH_HOME,
   IDLE_TTL_MS,
   MAX_LIVE,
@@ -49,6 +50,7 @@ import { L } from './lang.mjs';
 import { checkForUpdate } from './update-check.mjs';
 import { inspectWorktrees, WORKTREES_DIR } from './worktree.mjs';
 import { missingRegisteredSessions } from './workspace.mjs';
+import { inspectWindowsWorkspaceAcl } from './win-acl.mjs';
 
 /** DSH 来源的英文叫法（中文用 dsh-locate 的 SOURCE_LABEL）。 */
 const SOURCE_LABEL_EN = { env: 'DSH_BIN', desktop: 'desktop app', global: 'npm global', npx: 'npx cache' };
@@ -152,7 +154,11 @@ function inspectCliDaemons() {
   return /** @type {const} */ (['ok', detail + staleNote, fix]);
 }
 
-export async function runDoctor(hub) {
+/**
+ * @param {any} hub
+ * @param {{ cwd?: string | null, platform?: NodeJS.Platform | string, exec?: any }} [options]
+ */
+export async function runDoctor(hub, { cwd = undefined, platform = undefined, exec = undefined } = {}) {
   /** @type {import('./types.mjs').DoctorCheck[]} */
   const checks = [];
   const add = (id, status, detail, fix = null) => checks.push({ id, status, detail, fix });
@@ -377,7 +383,7 @@ export async function runDoctor(hub) {
   add(
     'config',
     'ok',
-    `profile=${profile} team=${backend ? 'on' : 'off'} permission=${DEFAULT_PERMISSION} ` +
+    `profile=${profile} team=${backend ? 'on' : 'off'} permission=${DEFAULT_PERMISSION} effort=${DEFAULT_REASONING_EFFORT} ` +
       `idle_ttl=${IDLE_TTL_MS}ms max_live=${MAX_LIVE} max_rss=${MAX_RSS_MB}MB shared=${SHARED_PROCESS} ` +
       `daemon=${DAEMON_MODE ? 'on' : 'off'} watchdog=${WATCHDOG_AFTER_MS}/${STALL_MS}/${TURN_MAX_MS}ms`,
   );
@@ -480,6 +486,21 @@ export async function runDoctor(hub) {
         ? L('检查 DSH 版本 / profile，或 dsh-any-agent team off', 'check the DSH version / profile, or run dsh-any-agent team off')
         : null,
   );
+
+  // 仅当调用方显式传入工作区目录时才追加：不传 cwd 时体检项与旧版本完全一致。
+  if (cwd !== undefined && cwd !== null) {
+    try {
+      const acl = await inspectWindowsWorkspaceAcl(cwd, { platform: platform ?? undefined, exec: exec ?? undefined });
+      add('workspace_acl', acl.status, acl.detail, acl.fix ?? null);
+    } catch (error) {
+      add(
+        'workspace_acl',
+        'warn',
+        error.message,
+        L('检查工作区路径与访问权限', 'Check the workspace path and access permissions'),
+      );
+    }
+  }
 
   // npm 上有没有新版本：只在这里联网（最多 4 秒、缓存 24 小时）；查不到不算问题。
   const upd = await checkForUpdate();

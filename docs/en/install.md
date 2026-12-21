@@ -24,7 +24,7 @@ Then edit `~/.dsh/profiles/dsh-mcp/cordis.patch.yml`, remove its `# dsh-mcp:mana
 > ⚠️ **Two traps here** (both learned the hard way):
 >
 > 1. **ACP's model does NOT come from `agent-default-model`.** It comes from the `dsh-acp` plugin's own `config.provider` / `config.model`, which the `acp` bundle hard-codes to `deepseek-official`. If you don't override the `acp` row, your sessions silently run on the wrong provider and fail with `no API key for provider route "deepseek-official"`.
-> 2. **ACP's `reasoning_effort` defaults to empty** (= "Provider default"), not to the maximum. This server explicitly sets it to `max` on every `session/new` and after every `session/resume` — because a fresh process does not remember the previous choice.
+> 2. **ACP's `reasoning_effort` defaults to empty** (= "Provider default"), not to the maximum. This server explicitly sets it to `medium` by default on every `session/new` and after every `session/resume` (override with `DSH_MCP_REASONING_EFFORT`; `reasoning_effort="default"` restores the Provider default), and you can choose `low`/`medium`/`high`/`xhigh`/`max` dynamically in `dsh_start` by task complexity — because a fresh process does not remember the previous choice.
 
 </details>
 
@@ -265,7 +265,7 @@ For a local checkout, use `"command": "node"` and `"args": ["/absolute/path/to/s
 
 ### 3. Verify the installation
 
-1. You can run `dsh-any-agent doctor` (supports `--json` and `--lang en|zh`) directly in your terminal to check DSH discovery, runtime, profile, and daemon status before opening an MCP client.
+1. You can run `dsh-any-agent doctor` (supports `--json`, `--lang en|zh`, and `--cwd <dir>`) directly in your terminal to check DSH discovery, runtime, profile, and daemon status before opening an MCP client; on Windows add `--cwd` to preflight workspace ACLs for a `workspace-write` workspace.
 2. Reconnect the MCP server in your client and call `dsh_doctor`. If it returns, the MCP connection works. Check `dsh_bin` and `dsh_runtime` for the selected DSH and its runtime, and `profile` for the route configuration. This step makes no model request.
 3. To test the model too, open an empty folder in your client and send the prompt below. This makes one short DSH model request. A completed turn with `OK` confirms that dispatch and result retrieval work.
 

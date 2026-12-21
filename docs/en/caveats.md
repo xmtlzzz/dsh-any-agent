@@ -20,7 +20,7 @@ Practical gotchas and trade-offs you *will* hit when letting Claude / Codex driv
     model: <yours>
 ```
 
-**1.3 ACP's reasoning effort defaults to empty** (= "Provider default"), not to maximum. This server sets `max` on every `session/new` and after every `session/resume`, since a fresh process remembers nothing. Lower it via `reasoning_effort` on `dsh_start` to save money.
+**1.3 ACP's reasoning effort defaults to empty** (= "Provider default"), not to maximum; this server explicitly sets `medium` by default. It applies the selected level on every `session/new` and after every `session/resume` (override with `DSH_MCP_REASONING_EFFORT`; empty or invalid values fall back to `medium`, and `reasoning_effort: "default"` restores the Provider default). Choose dynamically by task complexity in `dsh_start` (`low|medium|high|xhigh|max`): small edits and targeted fixes use `low`, routine work and docs sync use `medium`, cross-module/system-level/security-boundary work uses `high`, and only hard debugging needs `xhigh`/`max`. Don't default to maximum unless the task justifies it.
 
 **1.4 Never register dsh-any-agent into DSH's own MCP list.** DSH is an MCP client, this server is an MCP server; pointing one at the other recurses forever.
 
@@ -78,6 +78,10 @@ Practical gotchas and trade-offs you *will* hit when letting Claude / Codex driv
 
 **4.4 Session logs contain plaintext.** DSH keeps conversations under `~/.dsh/sessions` for resume. This MCP server also saves the redacted answer in the completion sentinel and includes task and tool previews in its default live event stream. Review these files before sharing them. See the paths, retention periods and settings in [Permissions and privacy](security.md).
 
+**4.5 ★ Windows non-elevated UAC `workspace-write` sandbox fails with `SetNamedSecurityInfoW` error 5.** Symptom: on Windows a `workspace-write` conversation fails while tightening workspace ACLs, with `SetNamedSecurityInfoW failed: error 5` / `Access is denied`. Cause: in a non-elevated (Medium integrity) session the UAC split token makes `BUILTIN\Administrators` deny-only; even when `icacls` shows an inherited `BUILTIN\Administrators:(F)`, the process has no effective `WRITE_DAC`, so DSH's `SetNamedSecurityInfoW` call is denied. Preflight/diagnosis: call `dsh_doctor(cwd="<absolute workspace path>")` or run `dsh-any-agent doctor --cwd <dir>` in a terminal. Passing `cwd` adds the `workspace_acl` check: on Windows it resolves junctions to the real path and checks the current account's effective `WRITE_DAC`, returning `warn` with exact fix commands when missing or denied; on non-Windows it only checks that the directory exists. Fix (back up first, reversible): 1) `icacls "<dir>" /save "<dir>.acl.bak"`; 2) `icacls "<dir>" /grant "<DOMAIN\User>:(OI)(CI)F"` to grant the current account full control (including `WRITE_DAC`); 3) roll back with `icacls "<parent>" /restore "<dir>.acl.bak"` (at a volume root, restore against the directory itself). For a bulk repair including the parent directory, run the same `/save` + `/grant` on the parent (a volume root has no parent to repair in bulk). In-turn hint: when a tool or error hits `SetNamedSecurityInfoW` error 5, the result automatically carries `sandbox_acl_hint` (with those commands) and surfaces it in the review checklist, `renderSendResult`, and `dsh_get`.
+
+**4.6 ★ `apply_patch` and similar edits can strip UTF-8 BOMs: review tickets flag them.** BOM-sensitive extensions: `.iss` / `.isl` / `.ps1` / `.psm1` / `.psd1`. When this turn changed such a file and its UTF-8 BOM presence differs from the pre-turn snapshot or HEAD (for example `apply_patch` stripped the BOM), the result carries `bom_changes` (each entry `{ path, before, after }`) and surfaces it in the review checklist, `evidence.bom_changes`, the `renderReviewSection` summary, and `dsh_get` (requires the per-turn Git status snapshot; not checked in non-Git directories or with `DSH_MCP_GIT_STATUS=0`). Fix: verify the affected files' encoding and restore the BOM when needed for installer scripts (`.iss`/`.isl`) or PowerShell scripts (`.ps1`, etc.). Turns without BOM changes do not get the field.
+
 ## 5. Interaction limits
 
 | You want | Reality |
@@ -130,6 +134,8 @@ The completion sentinel carries the answer, usage and credential-redacted tool i
 | GUI workspace edits wiped this server's registration | server overwrote the file from memory | re-run `--backfill`, and restart DSH before touching the GUI |
 | waiter for the sentinel never returns | wrong path — usually a hand-converted Windows path | use **`sentinel_file_posix`** straight from the tool result; keep a timeout as a backstop |
 | sentinel has no `thinking` field | sentinels omit reasoning by default | read `result.thinking_stats` for the numbers; use `dsh_get(run_id)` for the content while it's in memory |
+| `SetNamedSecurityInfoW` error 5 / `Access is denied` | Windows non-elevated UAC workspace ACL gives the current account no effective `WRITE_DAC` | Preflight with `dsh_doctor(cwd=...)` per §4.5, then back up, grant, and retry |
+| HTTP 401 / 402 auth or billing fast failure | Current route credentials are invalid or the account has insufficient balance | Check `route_hint` in the result/review ticket, switch with `dsh_start(provider=..., model=...)` using a listed route, or edit `cordis.patch.yml` and retry |
 
 ## 9. Getting the best results
 

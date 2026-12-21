@@ -31,6 +31,7 @@ const { registerWorkspace } = await import('../src/workspace.mjs');
 const { ensureProfile } = await import('../src/bootstrap.mjs');
 const { describeLeaseConflict } = await import('../src/locks.mjs');
 const { Conversation, Hub, homeWorkspaceProblem } = await import('../src/hub.mjs');
+const { buildAclFixHint } = await import('../src/win-acl.mjs');
 const { makeSandboxHome, removeSandbox } = await import('./sandbox-home.mjs');
 
 const CJK = /[\u3400-\u9fff]/;
@@ -74,6 +75,10 @@ try {
   console.log('\n[1] 模块语言环境与基础校验报错');
   check('LANG 为 en', LANG === 'en', LANG);
   check('assertSafeId 报错为英文', isEnText(catchMsg(() => assertSafeId('../bad', 'conversation_id'))));
+  const aclHintEn = buildAclFixHint('C:\\work\\project', 'PC\\user');
+  check('buildAclFixHint English mode has no Chinese leak',
+    isEnText(aclHintEn) && aclHintEn.includes('/save') && aclHintEn.includes('/grant') && aclHintEn.includes('/restore'),
+    aclHintEn.slice(0, 160));
 
   const fileAsDir = join(ROOT, 'not-a-dir');
   writeFileSync(fileAsDir, 'x');
@@ -208,10 +213,21 @@ try {
     && /dsh-any-agent daemon stop/.test(c.fix)));
   const help = doctor('--help', '--lang', 'en');
   check('doctor --help --lang en prints localized help and exits 0', help.status === 0 && help.stderr === ''
-    && help.stdout.trim() === 'Usage: dsh-any-agent doctor [--json] [--lang zh|en]', help.stdout + help.stderr);
+    && help.stdout.trim() === 'Usage: dsh-any-agent doctor [--json] [--lang zh|en] [--cwd <dir>]', help.stdout + help.stderr);
   const err = doctor('--lang=en', '--unknown');
   check('doctor reports an unknown flag on stderr and exits 2', err.status === 2 && err.stdout === ''
     && isEnText(err.stderr) && /Unknown option: --unknown.*\nUsage:/.test(err.stderr), err.stderr);
+  const badCwd = doctor('--lang=en', '--json', '--cwd=');
+  const badCwdJson = JSON.parse(badCwd.stdout);
+  check('doctor rejects empty --cwd as JSON', badCwd.status === 2 && badCwd.stderr === '' && isEnText(badCwd.stdout)
+    && badCwdJson.ok === false && badCwdJson.verdict === 'error' && badCwdJson.checks.length === 0
+    && /--cwd requires a non-empty directory path/.test(badCwdJson.error), badCwd.stdout + badCwd.stderr);
+  const missingCwd = doctor('--lang=en', '--json', '--cwd', join(ROOT, 'missing-workspace'));
+  const missingCwdJson = JSON.parse(missingCwd.stdout);
+  check('doctor --cwd missing directory reports a localized workspace_acl failure',
+    missingCwd.status === 1 && missingCwd.stderr === '' && isEnText(missingCwd.stdout)
+      && missingCwdJson.checks.some((c) => c.id === 'workspace_acl' && c.status === 'fail' && /Workspace does not exist/.test(c.detail)),
+    missingCwd.stdout + missingCwd.stderr);
   for (const langFlags of [['--lang'], ['--lang=EN'], ['--lang', 'invalid']]) {
     const badLang = doctor('--lang=en', '--json', ...langFlags);
     const bad = JSON.parse(badLang.stdout);

@@ -34,8 +34,8 @@ export function approvalContext(params, toolCall, desc, options) {
  * 把会话级配置套到 ACP 会话上。
  *
  * 两件必须知道的事：
- *   1) ACP 的 `reasoning_effort` 默认值是**空串**（Provider default），不是最大档，
- *      所以要显式设。传 'default' 即还原成空串（不设置）。
+ *   1) ACP 的 `reasoning_effort` 默认值是**空串**（Provider default），本服务会显式
+ *      下发会话档位（默认 medium）。传 'default' 即还原成空串（不设置）。
  *   2) **新进程不会记住**这些选择，因此 session/new 之后、以及每次 resume 之后都要重套一遍。
  *
  * 失败不致命：记进 applied/failed 供上层展示，避免因为某个模型不支持某一项而整个建会话失败。

@@ -6,12 +6,12 @@
     "url": "https://github.com/xmtlzzz/dsh-any-agent",
     "source": "github"
   },
-  "version": "0.8.7",
+  "version": "0.8.8",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "dsh-any-agent",
-      "version": "0.8.7",
+      "version": "0.8.8",
       "transport": {
         "type": "stdio"
       },
@@ -71,6 +71,15 @@
           "isRequired": false,
           "isSecret": false,
           "choices": ["en", "zh"]
+        },
+        {
+          "name": "DSH_MCP_REASONING_EFFORT",
+          "description": "Default reasoning effort for new and resumed sessions: default, low, medium, high, xhigh, or max. Empty or invalid values fall back to medium.",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "medium",
+          "choices": ["default", "low", "medium", "high", "xhigh", "max"]
         }
       ]
     }

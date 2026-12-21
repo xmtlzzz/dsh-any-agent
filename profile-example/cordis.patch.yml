@@ -17,9 +17,10 @@
 #      的覆盖是**必须的** —— 不写的话会话会跑在错误的 provider 上，
 #      报 `no API key for provider route "deepseek-official"`。
 #
-#  【2】ACP 的 `reasoning_effort` 默认是空串（= Provider default），不是最大档。
-#      本 MCP 服务会在每次 session/new 与每次 session/resume 之后显式设成 max，
-#      所以这里不用管；但你要知道"max"不是 ACP 的默认行为。
+#  【2】ACP 的 `reasoning_effort` 默认是空串（= Provider default），本服务会在每次
+#      session/new 与每次 session/resume 之后显式下发会话档位（默认 medium，可用
+#      DSH_MCP_REASONING_EFFORT 或 dsh_start 的 reasoning_effort 覆盖），所以这里不用管；
+#      但你要知道空串（Provider default）不是本服务的默认行为。
 #
 #  【3】`config` 是**整体替换**，不是深合并。所以覆盖某一行时要把它的字段写全。
 #

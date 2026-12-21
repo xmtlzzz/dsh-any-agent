@@ -61,3 +61,5 @@ Token numbers are read from DSH's own projection cache (`tokenUsage` / `contextP
 The [run store](../../src/run-store.mjs) writes receipts, checkpoints and completion files. It also reads older run formats during recovery. The [hub](../../src/hub.mjs) owns the live sessions and supplies their permission when an interrupted turn needs a review record.
 
 [Conversation](../../src/conversation.mjs) controls dispatch, cancellation and finalization. Its [live event tracker](../../src/conversation-live.mjs) deduplicates tool updates and measures token use against each run’s starting values. A late finalization can flush usage only for its own run.
+
+The [Windows ACL precheck](../../src/win-acl.mjs) is read-only and only generates fix commands; it never changes ACLs. [Turn hints](../../src/turn-hints.mjs) extract other available route names from the profile on 401/402 fast failures without exposing keys or URLs. The [workspace snapshot](../../src/git-snapshot.mjs) also records UTF-8 BOM state for BOM-sensitive files so review tickets can flag changes.

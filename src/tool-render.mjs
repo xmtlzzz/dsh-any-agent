@@ -40,6 +40,20 @@ export function renderReviewSection(review) {
     const list = shown.join(', ') + (more > 0 ? `, +${more}` : '');
     bits.push(L(`变更=[${list}]`, `files=[${list}]`));
   }
+  if (Array.isArray(ev.bom_changes) && ev.bom_changes.length) {
+    const list = ev.bom_changes
+      .map((c) => {
+        const path = String(c?.path ?? '');
+        const label = c?.before === true && c?.after === false
+          ? L('丢失', 'stripped')
+          : c?.before === false && c?.after === true
+            ? L('新增', 'added')
+            : `${String(c?.before)}→${String(c?.after)}`;
+        return `${path}(${label})`;
+      })
+      .join(', ');
+    bits.push(L(`⚠ BOM变更=[${list}]`, `⚠ BOM changed=[${list}]`));
+  }
   if (Array.isArray(ev.tools) && ev.tools.length) bits.push(L(`工具=[${ev.tools.join(', ')}]`, `tools=[${ev.tools.join(', ')}]`));
   if (ev.auto_approvals) {
     bits.push(L(
@@ -187,6 +201,15 @@ export function renderSendResult(r) {
     ));
   }
 
+  if (r.sandbox_acl_hint) {
+    lines.push('');
+    lines.push(L(
+      '⚠️ 沙箱 ACL 修复提示（workspace-write / SetNamedSecurityInfoW error 5）:',
+      '⚠️ Sandbox ACL fix hint (workspace-write / SetNamedSecurityInfoW error 5):',
+    ));
+    lines.push(String(r.sandbox_acl_hint));
+  }
+
   if (r.review) {
     lines.push('');
     lines.push(renderReviewSection(r.review));
@@ -195,6 +218,9 @@ export function renderSendResult(r) {
   if (r.error) {
     lines.push('');
     lines.push(L(`⚠️ 回合失败: ${r.error}`, `⚠️ Turn failed: ${r.error}`));
+  }
+  if (r.route_hint) {
+    lines.push(L(`↪ 路由切换提示: ${r.route_hint}`, `↪ Route switch hint: ${r.route_hint}`));
   }
   return lines.join('\n');
 }

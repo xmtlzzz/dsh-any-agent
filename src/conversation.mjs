@@ -23,6 +23,7 @@ import { classifyHolder, writeMarker } from './locks.mjs';
 import { OutBuffer } from './out-buffer.mjs';
 import { ConversationLive, extractToolError } from './conversation-live.mjs';
 import { RunLedger } from './run-ledger.mjs';
+import { isSandboxAclError } from './win-acl.mjs';
 import { decideApproval as decideApprovalFlow, handlePermissionRequest } from './conversation/approval.mjs';
 import { closeConversation, ensureAlive as ensureAliveFlow, takeover as takeoverFlow, verifyPermissionRecorded as verifyPermFlow } from './conversation/lifecycle.mjs';
 import { pendingReviewTicket as pendingReviewTicketFlow, submitReview as submitReviewFlow } from './conversation/review-flow.mjs';
@@ -41,6 +42,32 @@ const clipOneLine = (value, max) => {
   const s = value.replace(/\s+/g, ' ').trim();
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 };
+
+/**
+ * 收集工具更新里所有可能的错误文本（content / rawOutput / error），用于识别 Windows ACL 报错。
+ * @param {any} value
+ * @param {string[]} [out]
+ * @param {number} [depth]
+ * @returns {string[]}
+ */
+function collectToolErrorTexts(value, out = [], depth = 0) {
+  if (value == null || depth > 4) return out;
+  if (typeof value === 'string') {
+    if (value) out.push(value);
+    return out;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectToolErrorTexts(item, out, depth + 1);
+    return out;
+  }
+  if (typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      if (key === 'rawInput' || key === 'input') continue;
+      collectToolErrorTexts(item, out, depth + 1);
+    }
+  }
+  return out;
+}
 
 export class Conversation {
   #lastChildStartedAt = null;
@@ -91,6 +118,10 @@ export class Conversation {
 
     this.outBuf = new OutBuffer();
     this.turnOutChars = 0;
+    this.turnThinkingChars = 0;
+    this.lastThinkingAt = 0;
+    /** @type {'thinking' | 'tool' | 'answer' | null} */
+    this.lastActivityKind = null;
     this.currentTurn = 0;
     this.turnStartedAt = 0;
     this.lastProgressAt = 0;
@@ -175,6 +206,19 @@ export class Conversation {
       ? Math.max(0, t - this.currentToolStartedAt)
       : null;
     const sinceProgress = this.busy && this.lastProgressAt ? t - this.lastProgressAt : null;
+    const phase = !this.busy
+      ? null
+      : this.pendingApprovals.size > 0
+        ? 'waiting_approval'
+        : this.currentTool
+          ? 'tool'
+          : this.lastActivityKind === 'answer'
+            ? 'answer'
+            : 'thinking';
+    const thinkingChars = this.busy ? this.turnThinkingChars : 0;
+    const lastThinkingAgoS = this.busy && this.lastThinkingAt
+      ? Math.max(0, Math.round((t - this.lastThinkingAt) / 1000))
+      : null;
     let attention = null;
     if (this.pendingApprovals.size) {
       let oldest = t;
@@ -205,6 +249,9 @@ export class Conversation {
       state: this.state(),
       current_tool: this.currentTool,
       tool_elapsed_ms: toolElapsed,
+      phase,
+      thinking_chars: thinkingChars,
+      last_thinking_ago_s: lastThinkingAgoS,
       out_chars: this.turnOutChars,
       running_ms: this.busy && this.turnStartedAt ? t - this.turnStartedAt : 0,
       since_progress_ms: sinceProgress,
@@ -256,13 +303,19 @@ export class Conversation {
         }
         c.answer += chunk;
         if (chunk) this.pushOut('text', chunk);
+        if (chunk && !this.currentTool) this.lastActivityKind = 'answer';
         break;
       }
-      case 'agent_thought_chunk':
+      case 'agent_thought_chunk': {
         c.reasoning += u.content?.text ?? '';
         c.reasoningChunks += 1;
-        if (c.reasoningStartedAt === 0) c.reasoningStartedAt = now();
+        const t = now();
+        if (c.reasoningStartedAt === 0) c.reasoningStartedAt = t;
+        this.turnThinkingChars = c.reasoning.length;
+        this.lastThinkingAt = t;
+        if (!this.currentTool) this.lastActivityKind = 'thinking';
         break;
+      }
       case 'tool_call':
       case 'tool_call_update': {
         const id = u.toolCallId ?? 'unknown';
@@ -296,12 +349,14 @@ export class Conversation {
             this.currentToolId = null;
             this.currentToolStartedAt = 0;
           }
+          if (this.currentTool === null) this.lastActivityKind = null;
         } else {
           if (this.currentToolId !== id) {
             this.currentToolId = id;
             this.currentToolStartedAt = now();
           }
           this.currentTool = label;
+          this.lastActivityKind = 'tool';
         }
         // outBuf 里是给人看的工具快照：输入预览 + 终态耗时 + 失败原因（都已脱敏）。
         // 注意只读 merged → 复制成字符串，绝不把额外字段写回 c.tools（tools_used 契约要保持干净）。
@@ -310,8 +365,18 @@ export class Conversation {
         const duration = elapsedMs !== null && elapsedMs >= 100 ? `${(elapsedMs / 1000).toFixed(1)}s` : '';
         const preview = clipOneLine(summarizeToolInput(merged.input), 80);
         if (merged.status === 'failed') {
-          const nextError = clipOneLine(extractToolError(u), 120);
+          const rawError = extractToolError(u);
+          const nextError = clipOneLine(rawError, 120);
           if (nextError) trace.errorText = nextError;
+          if (!c.sandboxAclError) {
+            const errorTexts = [
+              rawError,
+              ...collectToolErrorTexts(u.rawOutput),
+              ...collectToolErrorTexts(u.error),
+              ...collectToolErrorTexts(u.content),
+            ].filter(Boolean);
+            if (errorTexts.some((text) => isSandboxAclError(text))) c.sandboxAclError = true;
+          }
         }
         const errorText = merged.status === 'failed' ? trace.errorText : '';
         const base = preview ? `${label}(${preview})` : label;

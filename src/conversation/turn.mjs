@@ -9,12 +9,15 @@ import {
   TURN_MAX_MS,
   WATCHDOG_AFTER_MS,
   WATCHDOG_GRACE_MS,
+  resolveTeamProfile,
 } from '../config.mjs';
 import { watchdogTickMs, watchdogVerdict } from '../watchdog.mjs';
 import { normalizeReviewMode } from '../review.mjs';
-import { diffWorkspaceSnapshots, gitStatus, sameWorkspaceSnapshot } from '../git-snapshot.mjs';
+import { detectBomChanges, diffWorkspaceSnapshots, gitStatus, sameWorkspaceSnapshot } from '../git-snapshot.mjs';
 import { attachReview, terminalResult } from '../run-result.mjs';
 import { isForgotten } from '../hub-store.mjs';
+import { buildAclFixHint, currentWindowsAccount, isSandboxAclError } from '../win-acl.mjs';
+import { buildRouteFailureHint, isRouteAuthOrBillingError } from '../turn-hints.mjs';
 import { cancelPendingApprovals } from './approval.mjs';
 
 const now = () => Date.now();
@@ -83,8 +86,24 @@ export async function settleFailedRun(conv, ctx, runRecord, error, { status = 'e
   runRecord.elapsed_ms = 0;
   activity.finishUsage(runRecord.run_id, { flush: false });
   if (!isForgotten(conv.id)) activity.endRun(runRecord.run_id, { status: stopReason, stop_reason: stopReason }, runRecord.error);
+  /** @type {Record<string, any>} */
+  const failedResult = terminalResult({ conversationId: conv.id, runId: runRecord.run_id, stopReason, error: runRecord.error });
+  if (status === 'error' && isRouteAuthOrBillingError(runRecord.error)) {
+    const routeHint = buildRouteFailureHint({
+      error: runRecord.error,
+      profile: conv.proc?.teamProfile?.profile ?? resolveTeamProfile().profile,
+      failedProvider: conv.cfg?.provider ?? null,
+    });
+    if (routeHint) failedResult.route_hint = routeHint;
+  }
+  if (
+    Boolean(conv.collector?.sandboxAclError)
+    || isSandboxAclError([runRecord.error, error?.message, error?.stack].filter(Boolean).join('\n'))
+  ) {
+    failedResult.sandbox_acl_hint = buildAclFixHint(conv.cwd, currentWindowsAccount());
+  }
   runRecord.result = attachReview(
-    terminalResult({ conversationId: conv.id, runId: runRecord.run_id, stopReason, error: runRecord.error }),
+    failedResult,
     { conversationId: conv.id, run: runRecord, mode: runRecord.review_mode ?? conv.review, permission: conv.permission },
   );
   try {
@@ -164,6 +183,7 @@ function createCollector() {
     autoApprovals: [],
     autoApprovalTotal: 0,
     autoEscalationTotal: 0,
+    sandboxAclError: false,
   };
 }
 
@@ -207,6 +227,17 @@ async function finalizeTurnBody(conv, ctx, { runRecord, c, before, t0, reasoning
       diff_stat: null,
       elapsed_ms: now() - t0,
     };
+    if (Boolean(c.sandboxAclError) || isSandboxAclError(failure)) {
+      result.sandbox_acl_hint = buildAclFixHint(conv.cwd, currentWindowsAccount());
+    }
+    if (failure && c.tools.size === 0 && isRouteAuthOrBillingError(failure)) {
+      const routeHint = buildRouteFailureHint({
+        error: failure,
+        profile: conv.proc?.teamProfile?.profile ?? resolveTeamProfile().profile,
+        failedProvider: conv.cfg?.provider ?? null,
+      });
+      if (routeHint) result.route_hint = routeHint;
+    }
     const status = failure ? 'error' : stopReason === 'cancelled' ? 'cancelled' : 'done';
     if (hub.checkpointRunResult) {
       const checkpoint = {
@@ -249,6 +280,11 @@ async function finalizeTurnBody(conv, ctx, { runRecord, c, before, t0, reasoning
       result.diff_stat = delta
         ? { ...after, turn_changed_files: delta.changed_files, turn_changed_entries: delta.entries }
         : after;
+      const allChangedEntries = delta?._allEntries ?? delta?.entries ?? [];
+      if (allChangedEntries.length > 0) {
+        const bomChanges = await detectBomChanges(conv.cwd, before, after, allChangedEntries);
+        if (bomChanges.length) result.bom_changes = bomChanges;
+      }
     } else {
       // 非 git 目录 / DSH_MCP_GIT_STATUS=0：保持 null（contract 快照依赖这一点）。
       result.diff_stat = null;
@@ -273,17 +309,20 @@ async function finalizeTurnBody(conv, ctx, { runRecord, c, before, t0, reasoning
     if (!endEmitted && !isForgotten(conv.id)) {
       activity.endRun(runRecord.run_id, { status: 'error', stop_reason: 'error', duration_ms: runRecord.elapsed_ms }, runRecord.error);
     }
-    const fallback = withReview(
-      terminalResult({
-        conversationId: conv.id,
-        runId: runRecord.run_id,
-        stopReason: 'error',
-        error: runRecord.error,
-        answer: c.answer ?? '',
-        toolsUsed: [...(c.tools?.values?.() ?? [])],
-        elapsedMs: runRecord.elapsed_ms,
-      }),
-    );
+    /** @type {Record<string, any>} */
+    const fallbackBase = terminalResult({
+      conversationId: conv.id,
+      runId: runRecord.run_id,
+      stopReason: 'error',
+      error: runRecord.error,
+      answer: c.answer ?? '',
+      toolsUsed: [...(c.tools?.values?.() ?? [])],
+      elapsedMs: runRecord.elapsed_ms,
+    });
+    if (Boolean(c.sandboxAclError) || isSandboxAclError(runRecord.error)) {
+      fallbackBase.sandbox_acl_hint = buildAclFixHint(conv.cwd, currentWindowsAccount());
+    }
+    const fallback = withReview(fallbackBase);
     runRecord.result = fallback;
     const sentinelFile = hub.writeRunSentinel(conv.id, runRecord);
     fallback.sentinel_file = sentinelFile ?? hub.runSentinelPath(conv.id, runRecord.run_id);
@@ -294,6 +333,9 @@ async function finalizeTurnBody(conv, ctx, { runRecord, c, before, t0, reasoning
     conv.currentTool = null;
     conv.currentToolId = null;
     conv.currentToolStartedAt = 0;
+    conv.turnThinkingChars = 0;
+    conv.lastThinkingAt = 0;
+    conv.lastActivityKind = null;
     cancelPendingApprovals(conv, 'turn_end', isForgotten(conv.id) ? undefined : activity);
     activity.finishUsage(runRecord.run_id, { flush: false });
     if (conv.currentRun === runRecord) conv.currentRun = null;
@@ -373,6 +415,9 @@ export async function runTurn(
 
   conv.turnStartedAt = now();
   conv.turnOutChars = 0;
+  conv.turnThinkingChars = 0;
+  conv.lastThinkingAt = 0;
+  conv.lastActivityKind = null;
   conv.currentTool = null;
   conv.currentToolId = null;
   conv.currentToolStartedAt = 0;

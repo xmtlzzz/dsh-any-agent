@@ -616,13 +616,14 @@ export const DEFAULT_REASONING = 'hide';
 
 /**
  * 会话的"思考深度"（ACP 的 reasoning_effort 配置项）。
- * ACP 默认值是空串（= Provider default），不是我们想要的；默认显式设成 max。
+ * ACP 默认值是空串（= Provider default）；本服务显式设成会话档位（默认 medium，
+ * 需要更深的档位由调用方按任务复杂度在 dsh_start 里动态选择）。
  */
 export const REASONING_EFFORTS = ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
-/** 空串/非法值回落到 max；否则 Hub.create 的合法性校验会让**所有** dsh_start 失败。 */
+/** 空串/非法值回落到 medium；否则 Hub.create 的合法性校验会让**所有** dsh_start 失败。 */
 export const DEFAULT_REASONING_EFFORT = REASONING_EFFORTS.includes(process.env.DSH_MCP_REASONING_EFFORT)
   ? process.env.DSH_MCP_REASONING_EFFORT
-  : 'max';
+  : 'medium';
 
 /**
  * 工作区登记模式：

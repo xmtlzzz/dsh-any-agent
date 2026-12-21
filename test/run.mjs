@@ -169,6 +169,12 @@ const OFFLINE = [
   'lint.mjs',
   // 英文模式（DSH_MCP_LANG=en）报错与 CLI 文案零中文泄露回归，含 failedKeys 结构化判定。
   'i18n-en.mjs',
+  // Windows workspace-write 沙箱 ACL 预检与修复提示：纯解析、模拟探测、doctor 与回合拦截。
+  // 纯内存 + 临时文件，不拉 DSH、不花 token。
+  'win-acl.mjs',
+  // P2：401/402 快速失败的路由切换提示 + BOM 敏感文件的 UTF-8 BOM 变更提醒。
+  // 纯内存 + 临时 git 仓库，不拉 DSH、不花 token。
+  'turn-hints.mjs',
 ];
 
 /** 需要真实 DSH + provider 的套件（--all）。 */

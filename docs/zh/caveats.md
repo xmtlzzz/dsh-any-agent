@@ -25,10 +25,10 @@
       model: <你的模型>
   ```
 
-### 1.3 ACP 的思考深度默认**不是** max
-- **现象**：以为思考深度已经是最大档，其实没有。
+### 1.3 ACP 的思考深度默认**不是** max，本服务默认显式设成 `medium`
+- **现象**：以为思考深度已经是最大档，其实不是。
 - **原因**：ACP 的 `reasoning_effort` 初始值是**空串**（= "Provider default"）。
-- **对策**：本服务已在每次 `session/new` 与每次 `session/resume` 之后显式设成 `max`，你无需处理；但要记住这是本服务补的，不是 DSH 的默认行为。想省钱就在 `dsh_start` 传 `reasoning_effort: low|medium|high|xhigh|default`。
+- **对策**：本服务在每次 `session/new` 与每次 `session/resume` 之后都会显式下发档位，默认 `medium`（可用 `DSH_MCP_REASONING_EFFORT` 覆盖，空串/非法值回落 `medium`；传 `reasoning_effort: "default"` 可还原 Provider default）。按任务复杂度在 `dsh_start` 动态选 `low|medium|high|xhigh|max`：小改动/定向修复用 `low`，常规开发与文档同步用 `medium`，跨模块/系统底层/安全边界用 `high`，疑难排查才用 `xhigh`/`max`。想省钱就别默认拉满。
 
 ### 1.4 千万别把 dsh-any-agent 自己注册进 DSH 的 MCP 列表
 - **现象**：无限递归 —— DSH 调用 dsh-any-agent，dsh-any-agent 再拉起一个 DSH……
@@ -194,6 +194,22 @@ GUI 打开未加锁的会话后，切换到其他会话仍会持锁，等待和�
 - DSH 用会话日志恢复对话。本 MCP 也会在完成哨兵中保存脱敏后的答复，并在默认的实时事件流中保存任务和工具预览。各文件的位置、保留期限和开关见[权限与隐私](security.md)。
 - **对策**：别让 agent 去读凭据文件；分享日志前先筛一遍。
 
+### 4.5 ★ Windows 非提权 UAC 下 `workspace-write` 沙箱报 `SetNamedSecurityInfoW` error 5
+- **现象**：Windows 上 `workspace-write` 会话收紧工作区 ACL 时工具失败，错误含 `SetNamedSecurityInfoW failed: error 5` / `Access is denied` / 拒绝访问。
+- **原因**：非提权（Medium 完整性）会话的 UAC 拆分令牌把 `BUILTIN\Administrators` 置为 deny-only。即使 `icacls` 里继承着 `BUILTIN\Administrators:(F)`，当前进程也拿不到有效 `WRITE_DAC`，DSH 沙箱调用 `SetNamedSecurityInfoW` 时即被拒绝。
+- **预防/诊断**：调用 `dsh_doctor(cwd="<工作区绝对路径>")`，或终端运行 `dsh-any-agent doctor --cwd <目录>`。传入 `cwd` 时追加 `workspace_acl` 检查：Windows 上解析 Junction 真实路径，并核对当前账户的有效 `WRITE_DAC`；缺失或被拒绝时给出 `warn` 与精确修复命令。非 Windows 只校验目录存在。
+- **修复（先备份、可回滚）**：
+  1. `icacls "<目录>" /save "<目录>.acl.bak"` 备份原 ACL；
+  2. `icacls "<目录>" /grant "<DOMAIN\用户>:(OI)(CI)F"` 显式授予当前账户完全控制（含 `WRITE_DAC`）；
+  3. 回滚：`icacls "<父目录>" /restore "<目录>.acl.bak"`（卷根目录回滚对目录自身执行）。
+  若需连同父目录批量修复，对父目录做同样的 `/save` + `/grant`（卷根目录没有父目录可批量修复）。
+- **回合内提示**：工具或错误命中 `SetNamedSecurityInfoW` error 5 时，结果会自动挂载 `sandbox_acl_hint`（含上述修复命令），并进入审核单清单、`renderSendResult` 与 `dsh_get`。
+
+### 4.6 ★ `apply_patch` 等改动可能剥离 UTF-8 BOM：审核单自动提醒复核
+- **BOM 敏感扩展名**：`.iss` / `.isl` / `.ps1` / `.psm1` / `.psd1`。
+- 当本轮改动这些文件，且 UTF-8 BOM 状态相对回合前快照或 HEAD 发生变化（例如 `apply_patch` 剥离了 BOM）时，结果会挂载 `result.bom_changes`（每项 `{ path, before, after }`），并进入审核单清单、`evidence.bom_changes`、`renderReviewSection` 摘要与 `dsh_get`（依赖每回合 Git 状态快照；非 Git 目录或 `DSH_MCP_GIT_STATUS=0` 时不检测）。
+- **对策**：复核受影响文件的编码；安装脚本（`.iss` / `.isl`）或 PowerShell 脚本（`.ps1` 等）确需 BOM 时按原编码恢复。没有 BOM 变化的回合不会出现该字段。
+
 ---
 
 ## 五、交互体验的边界（别期待错）
@@ -268,6 +284,8 @@ GUI 打开未加锁的会话后，切换到其他会话仍会持锁，等待和�
 | GUI 里新建工作区后本服务的登记消失 | 服务用内存状态覆盖了文件 | 重新 `--backfill`，并**先重启 DSH** 再动 GUI |
 | 等哨兵的后台任务一直不返回 | 路径写错了（最常见是自己手改 Windows 路径） | 直接用工具返回里的 **`sentinel_file_posix`**，别手工转换；同时保留超时兜底 |
 | 哨兵文件里没有 `thinking` 字段 | 哨兵默认省略思考正文 | 看 `result.thinking_stats` 拿统计；要看内容用 `dsh_get(run_id)`（内存里还有） |
+| `SetNamedSecurityInfoW` error 5 / `Access is denied` | Windows 非提权 UAC 下工作区 ACL 未给当前账户有效 `WRITE_DAC` | 按 §4.5 用 `dsh_doctor(cwd=...)` 预检并按提示备份、授权、重试 |
+| HTTP 401 / 402 鉴权或余额快速失败 | 当前路由凭据无效或账户余额不足 | 看结果与审核单里的 `route_hint`，用列出的其他路由调用 `dsh_start(provider=..., model=...)` 切换，或修改 `cordis.patch.yml` 后重试 |
 
 ---
 

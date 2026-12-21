@@ -31,7 +31,7 @@ Auto-detects and incrementally configures 10 clients: **Claude Code, Claude Desk
 
 ## Verify the installation
 
-1. **Terminal check**: Run `dsh-any-agent doctor` (supports `--json` and `--lang en|zh`) to inspect the detected DSH binary, Node runtime, profile, and resident daemon status.
+1. **Terminal check**: Run `dsh-any-agent doctor` (supports `--json`, `--lang en|zh`, and `--cwd <dir>`) to inspect the detected DSH binary, Node runtime, profile, and resident daemon status; on Windows add `--cwd` to preflight workspace ACLs for a `workspace-write` workspace.
 2. **Client check**: Reconnect the MCP client and call `dsh_doctor` (no model call) to verify `dsh_bin`, `dsh_runtime`, and `profile`.
 3. **End-to-end smoke run**: Open a project directory (avoid your home directory directly; Windows ACL sandbox requires temp dirs outside the workspace) and send:
 

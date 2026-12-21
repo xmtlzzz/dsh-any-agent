@@ -90,6 +90,18 @@ check('answer 里的令牌被替换', !String(body.answer).includes('sk-ANSWERLE
 check('answer 里的 password 被替换', !String(body.answer).includes('hunter2'), String(body.answer));
 check('error 里的 Bearer 被替换', !String(body.error).includes('sk-ERRORLEAK12345'), String(body.error));
 check('title 里的 api_key 被替换', !String(body.title).includes('sk-TITLELEAK12345'), String(body.title));
+const hints = sanitizeResultForSentinel({
+  route_hint: 'HTTP 402 token=sk-ROUTELEAK12345 profile route failed',
+  sandbox_acl_hint: 'icacls "C:\\work" /grant "u:(OI)(CI)F"\nAuthorization: Bearer sk-ACLHINT12345',
+});
+check('route_hint 里的凭据被替换', !String(hints.route_hint).includes('sk-ROUTELEAK12345') && String(hints.route_hint).includes('token=[REDACTED]'), String(hints.route_hint));
+check('sandbox_acl_hint 里的 Bearer 被替换', !String(hints.sandbox_acl_hint).includes('sk-ACLHINT12345') && String(hints.sandbox_acl_hint).includes('Bearer [REDACTED]'), String(hints.sandbox_acl_hint));
+const benignRouteHint = '本轮命中鉴权或余额错误（HTTP 401/402）。profile 中可用的其他路由: [backup-route]；可通过 dsh_start(provider="<路由名>", model="<模型名>") 切换，或修改 cordis.patch.yml 后重试。';
+const benignAclHint = 'icacls "C:\\Users\\Test User\\project" /grant "COMPUTER\\alice:(OI)(CI)F"';
+const benignHints = sanitizeResultForSentinel({ route_hint: benignRouteHint, sandbox_acl_hint: benignAclHint });
+check('route_hint / sandbox_acl_hint 不含凭据时保持不变',
+  benignHints.route_hint === benignRouteHint && benignHints.sandbox_acl_hint === benignAclHint,
+  JSON.stringify(benignHints));
 
 console.log('\n[4] INCLUDE_REASONING=1 仍必须脱敏');
 {

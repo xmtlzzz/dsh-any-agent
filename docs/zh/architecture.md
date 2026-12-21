@@ -61,3 +61,5 @@ token 数字取自 DSH 自己的投影缓存（`tokenUsage` / `contextPressure`�
 [回合存储模块](../../src/run-store.mjs)负责收据、结果检查点和完成文件的读写，并在恢复时识别旧格式。[Hub](../../src/hub.mjs) 管理活跃会话，在为中断回合生成审核记录时提供会话权限。
 
 [Conversation](../../src/conversation.mjs) 控制派发、中断和收尾顺序。[实时事件跟踪器](../../src/conversation-live.mjs)负责工具事件去重，并根据每个回合开始时的基线计算 token 用量。延迟收尾的回合只能结算自己的用量。
+
+[Windows ACL 预检](../../src/win-acl.mjs)只做只读解析与修复命令生成，绝不修改 ACL；[回合提示](../../src/turn-hints.mjs)在 401/402 快速失败时从 profile 提取其他可用路由名（不泄露密钥/URL）；[工作区快照](../../src/git-snapshot.mjs)额外记录 BOM 敏感文件的 UTF-8 BOM 状态，供审核单提醒复核。

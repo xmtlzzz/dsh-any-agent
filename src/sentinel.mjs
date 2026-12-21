@@ -37,7 +37,7 @@ export function sanitizeResultForSentinel(result) {
   // ★ 即使 DSH_MCP_SENTINEL_INCLUDE_REASONING=1，也只额外保留 thinking；
   //   answer/error/title/tools_used 仍然必须脱敏（以前这个开关会跳过整段清洗）。
   // 正文/错误/标题同样可能夹带密钥；哨兵是落盘副本，统一套脱敏。
-  for (const key of ['answer', 'error', 'title']) {
+  for (const key of ['answer', 'error', 'title', 'route_hint', 'sandbox_acl_hint']) {
     if (typeof rest[key] === 'string') rest[key] = sanitizeApprovalContext(rest[key], key);
   }
   // 工具输入里会有完整命令、路径，甚至写入的文件内容。哨兵会保留 7 天，

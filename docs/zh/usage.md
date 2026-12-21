@@ -26,7 +26,7 @@ MCP 工具调用是**阻塞**的，所以 `dsh_send` **默认就不阻塞**（`w
 
 **结果返回 ≠ 已完成。** 每个结果都带一张 `review` 审核单：根据这一轮的情况生成核验清单（有没有改文件、回合是否正常结束、用了哪些工具），并附上证据摘要。调用方应该用自己的工具独立核验至少一项关键声明（读改动的文件、看 `git diff`、跑相关测试），再用 `dsh_review` 提交裁决。默认 `advisory` **不阻塞**下一次 `dsh_send`，它的作用是把"先审核"放进返回载荷本身，而不是依赖调用方记得。`fail` / `partial` 必须给 `notes` 或 `findings`。审核不通过**不会**自动回灌给 DSH——要不要再派修复回合由调用方自己决定。
 
-`run_id` 是验收凭据。在哨兵保留期内，即使服务重启，也可以用 `run_id` 或原 `client_run_id` 调用 `dsh_get` 查询；返回结果会附带 `run.turn`、`run.step_count` 与 `run.tool_steps`（各工具调用对应的 `#step` 步号，与看板时间线及 DSH 轨迹对齐，失败步骤会直接在文本里列出）。对正在跑或排队的回合，可传 `wait_ms`（0–120000 毫秒）让 `dsh_get` 等待：回合结束或出现待决审批时立刻提前返回，并附上 `waited_ms` 与 `wait_reason`（`completed` / `approval_pending` / `timeout` / `aborted`）。只传 `conversation_id` 时，`dsh_get` 和 `dsh_status` 的 `run` 字段都按实际启动时间返回最近回合，包含共享同一回合目录的其他 MCP 实例。`dsh_list` 与 `dsh_status` 也会给出 `pending_approval_count`、`tool_elapsed_ms` 与 `attention` 提醒（待决审批、工具运行 ≥60 秒、长时间无进展）。进程状态和队列统计描述当前连接的实例。未开跑的排队任务可按 ID 单独查询。
+`run_id` 是验收凭据。在哨兵保留期内，即使服务重启，也可以用 `run_id` 或原 `client_run_id` 调用 `dsh_get` 查询；返回结果会附带 `run.turn`、`run.step_count` 与 `run.tool_steps`（各工具调用对应的 `#step` 步号，与看板时间线及 DSH 轨迹对齐，失败步骤会直接在文本里列出）。对正在跑或排队的回合，可传 `wait_ms`（0–120000 毫秒）让 `dsh_get` 等待：回合结束或出现待决审批时立刻提前返回，并附上 `waited_ms` 与 `wait_reason`（`completed` / `approval_pending` / `timeout` / `aborted`）。只传 `conversation_id` 时，`dsh_get` 和 `dsh_status` 的 `run` 字段都按实际启动时间返回最近回合，包含共享同一回合目录的其他 MCP 实例。`dsh_list` 与 `dsh_status` 也会给出 `pending_approval_count`、`tool_elapsed_ms`、`attention` 提醒（待决审批、工具运行 ≥60 秒、长时间无进展），以及活跃会话的阶段 `phase`（`thinking` / `tool` / `answer` / `waiting_approval`，空闲为 `null`）和思考心跳 `thinking_chars` / `last_thinking_ago_s`（只含思考字符数与距最近思考块的秒数，**不含思考正文**）；`dsh_list(only_running=true)` 同样包含这些字段。进程状态和队列统计描述当前连接的实例。未开跑的排队任务可按 ID 单独查询。
 
 服务接单前先落盘收据元数据。重启时，未开跑的排队任务会标为取消，尚未收到 ACP 结果的回合会标为中断。ACP 结果已暂存时，恢复会保留原终态和脱敏正文。如果最终 Git 快照没完成，结果会带 `git_snapshot_incomplete: true`，请检查实际工作区改动。原幂等键用于取回原结果，确认需要重新执行时使用新键。
 
@@ -75,7 +75,7 @@ while(-not (Test-Path -LiteralPath $f)){ if((Get-Date) -gt $dl){ 'TIMEOUT'; exit
 - **不串台**：哨兵路径为 `<状态目录>/runs/<conversation_id>/<run_id>.json`，按会话分目录。`run_id` 的序号是每会话独立计数的，不同会话在同一毫秒可能生成同名 `run_id`——分目录后各写各的，绝不互相覆盖。每个 run 起一个独立后台任务即可，各自完成、各自唤醒。
 - **闩锁语义**：文件写一次并保留。即便 run 在你启动等待任务**之前**就已完成，`[ -f ]` 也立刻为真，不会漏。
 - **原子发布。** 本服务先写好临时文件（`tmp`），再用硬链接（`link`）发布哨兵。先发布者获胜，并发恢复会保留已发布的结果。`dsh_review` 通过临时文件加 `rename` 原子更新哨兵。
-- **完成不靠推送**："跑完通知"完全由这个哨兵文件 + 你的后台等待任务实现，本服务不为此发 MCP 通知。唯一会发的通知是进度：调用带 `progressToken` 时，阻塞中的调用（`dsh_send(wait=true)`、`dsh_interject`）每 5 秒回报一次已等时长、当前工具名和本轮已产出字数，不含命令、路径或正文。
+- **完成不靠推送**："跑完通知"完全由这个哨兵文件 + 你的后台等待任务实现，本服务不为此发 MCP 通知。唯一会发的通知是进度：调用带 `progressToken` 时，阻塞中的调用（`dsh_send(wait=true)`、`dsh_interject`）每 5 秒回报一次已等时长、当前工具名和本轮已产出字数（没有活跃工具且有思考字符时也会带上 `thinking N chars`），不含命令、路径或正文。
 - **审核不随哨兵消失**：`result.review` 随结果一起写入，所以只读文件的调用方也能看到清单。之后 `dsh_review` 会**原子重写**这个审核块（`status` → `pass`/`partial`/`fail`，并写入 `notes`、`reviewed_at`、`review_file`），闩锁文件本身始终存在。审核记录在 `<状态目录>/reviews/` 下，和哨兵一样按 7 天 TTL 清理。
 - **哨兵中的思考内容。** 哨兵默认省略 `result.thinking`，用 `thinking_omitted` 表示是否剥离了思考正文，并保留答复、思考统计、用量与经过凭证脱敏的工具输入。结果仍在内存中时，`dsh_get(run_id)` 可返回思考正文。详见[日志与隐私](security.md)。
 
@@ -133,8 +133,17 @@ dsh-any-agent dashboard
 
 DSH 在模型层就把思考与正文分开，ACP 又把它们做成**两条独立流**。本服务默认隐藏思考内容，只返回**统计**（字数、耗时、段数）——调用方知道它想过，但不必为思考内容付上下文成本。
 
+思考深度默认 `medium`（可用 `DSH_MCP_REASONING_EFFORT` 覆盖，空串/非法值回落 `medium`）。按任务复杂度在 `dsh_start` 动态选 `reasoning_effort`：`low` = 1–2 文件小改动、定向编译/lint 修复、文案/注释修改、只读冒烟检查；`medium`（默认）= 常规功能开发、CLI/测试、文档同步、清晰重构；`high` = 跨模块架构改造、系统底层/Win32/FFI/unsafe/COM/GDI、安全边界解析/沙箱、复杂状态机；`xhigh` / `max` = 极少数高难疑难排查（并发竞态、内存/句柄泄漏、密码学/协议边界）；传 `default` 还原 Provider default。
+
 - `reasoning=hide`（默认）—— 丢弃内容，返回统计
 - `reasoning=marker` / `summary` / `full` —— 逐步放出更多内容（注意上下文预算）
 - `dsh_read(include_reasoning=true)` —— 只返回**当前正在跑那一轮**的实时思考；不进缓冲，回合结束即丢弃
 
 > 本服务自己的日志、状态文件和实时事件流均省略思考正文。完成哨兵和 `.running` 检查点也默认省略，开启 `DSH_MCP_SENTINEL_INCLUDE_REASONING=1` 后，两者都会在写入前对保留的 `thinking` 做凭证脱敏。即使使用 `reasoning=hide`，DSH 自己也始终在 `~/.dsh/sessions/**/session.v4.jsonl.zstd` 中保存完整思考正文，以便恢复会话。
+
+## 🧭 回合结果里的自动提示
+
+- **401/402 路由切换**：0 步快速失败（或启动失败）命中 HTTP 401/402 鉴权/余额错误时，结果与审核单会附带 `route_hint`：只列出当前 profile 中其他可用路由名（不含密钥/URL），可传 `dsh_start(provider="<路由名>", model="<模型名>")` 切换，或修改 `cordis.patch.yml` 后重试。
+- **Windows 沙箱 ACL 修复**：工具或错误命中 `SetNamedSecurityInfoW` error 5 时，结果挂载 `sandbox_acl_hint`，给出先备份再 `icacls /grant "<账户>:(OI)(CI)F"` 与对父目录 `/restore` 的可回滚命令。
+- **UTF-8 BOM 变更复核**：本轮改动 `.iss` / `.isl` / `.ps1` / `.psm1` / `.psd1` 且 UTF-8 BOM 状态相对回合前/HEAD 变化（例如 `apply_patch` 剥离 BOM）时，结果挂载 `bom_changes`，审核单、证据与渲染都会提醒复核编码。
+- **预检**：`dsh_doctor(cwd="<工作区路径>")`（终端 `dsh-any-agent doctor --cwd <目录>`）会在 Windows 上预检该工作区 ACL 所需 `WRITE_DAC`，提前发现上述 error 5。

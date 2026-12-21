@@ -354,7 +354,11 @@ try {
   const neg = runNode(envScript, { DSH_HOME: join(root, 'env-home'), DSH_MCP_SENTINEL_TTL_MS: '-1', DSH_MCP_PERMISSION: '', DSH_MCP_REASONING_EFFORT: '' });
   check('负 SENTINEL_TTL 压到 0（关闭清理）', neg.value?.ttl === 0, JSON.stringify(neg.value || neg.stderr));
   check('空 PERMISSION 回落 workspace-write（0.5.0 起）', neg.value?.permission === 'workspace-write', JSON.stringify(neg.value));
-  check('空 REASONING_EFFORT 回落 max', neg.value?.effort === 'max', JSON.stringify(neg.value));
+  check('空 REASONING_EFFORT 回落 medium', neg.value?.effort === 'medium', JSON.stringify(neg.value));
+  const badEffort = runNode(envScript, { DSH_HOME: join(root, 'env-home-bad'), DSH_MCP_REASONING_EFFORT: 'ultra' });
+  check('非法 REASONING_EFFORT 回落 medium', badEffort.value?.effort === 'medium', JSON.stringify(badEffort.value || badEffort.stderr));
+  const effortOverride = runNode(envScript, { DSH_HOME: join(root, 'env-home-effort'), DSH_MCP_REASONING_EFFORT: 'high' });
+  check('DSH_MCP_REASONING_EFFORT 环境变量覆盖生效', effortOverride.value?.effort === 'high', JSON.stringify(effortOverride.value || effortOverride.stderr));
   const explicit = runNode(envScript, { DSH_HOME: join(root, 'env-home-2'), DSH_MCP_STATE: join(root, 'explicit.json') });
   check('显式 DSH_MCP_STATE 时不做默认迁移', explicit.value?.usingDefault === false, JSON.stringify(explicit.value || explicit.stderr));
 

@@ -180,7 +180,9 @@
     "dsh_queue.run_id.required": false,
     "dsh_queue.text.type": "\"string\"",
     "dsh_queue.text.required": false,
-    "dsh_doctor": "tool"
+    "dsh_doctor": "tool",
+    "dsh_doctor.cwd.type": "\"string\"",
+    "dsh_doctor.cwd.required": false
   },
   "sentinels": {
     "done": {
