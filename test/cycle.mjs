@@ -198,6 +198,7 @@ try {
       DSH_MCP_IDLE_TTL_MS: '0', // 永不按空闲回收
       DSH_MCP_MAX_LIVE: '2', // 但最多保活 2 个
       DSH_MCP_REAP_INTERVAL_MS: '500',
+      DSH_MCP_SHARED_PROCESS: '0', // 三个会话各自独立宿主，才能观察按 MAX_LIVE 回收
     },
   }).start();
   await cap.initialize();

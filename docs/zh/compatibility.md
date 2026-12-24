@@ -11,6 +11,8 @@
 
 | dsh-any-agent | DSH | 状态 | 说明 |
 |---|---|---|---|
+| 0.8.9 | `0.3.0-rc.5`（npm + 桌面版自带运行时） | ✅ 已验证（全量套件） | 2026-12-24 Windows（Node 22.19.0，DSH 运行时 Node 24.22.3）实测全部 45 个离线套件（2,686 项，含 `test/smoke.mjs` 56/56 及 `DSH_MCP_TEAM=1` 团队模式冒烟 56/56）与 15 个真实模型套件（429 项，可选 `acceptance` 因未配 IDA MCP 跳过）全过；修复了 `workspace.json` 写入 `defaultWorkspaceId: null` 导致 DSH `dsh-workspace` Zod 校验失败的问题。 |
+| 0.8.9 | `0.4.0-alpha.1`（预览测试版） | ⚠️ 预览实测（ACP、workspace v3 兼容） | 2026-12-24 Windows（Node 22.19.0，DSH 运行时 Node 24.22.3）实测全部 45 个离线套件（2,686 项，含 `smoke` 与 `DSH_MCP_TEAM=1` 56/56）与 15 个真实模型套件（429 项，`acceptance` 跳过）全过；代码侧已新增 `workspace.json` v2/v3（`tables.environments` / `defaultEnvironmentId`）双版本兼容并通过真实 `dsh --profile web` v2→v3 迁移与重载校验。因 `0.4.0` 尚处 alpha 阶段，`DSH_COMPAT` 仍维持 `0.1.7 ~ 0.3.0` 稳定区间，`dsh_doctor` 继续将其标为 `unverified`。 |
 | 0.8.7 | `0.3.0-rc.3`（桌面版） | ✅ 已验证（离线套件、冒烟） | 2026-12-17 Windows 用本地桌面版 DSH 0.3.0-rc.3 实测 43 个离线套件（2445 项，含 `test/smoke.mjs` 56/56）全过；真机模型套件本次因 provider 账户余额不足（402）未完成，发布前补跑 `--all`。 |
 | 0.8.7 | `0.3.0-rc.2`（桌面版） | ✅ 已验证（离线套件、冒烟） | Windows 上用本地桌面版 DSH 0.3.0-rc.2 实测 43 个离线套件（2445 项，含 `test/smoke.mjs` 56/56）全过；发布前再补跑 `--all` 真机模型套件。 |
 | 0.8.1 | `0.2.2-rc.3`（桌面版） | ✅ 已验证（全量套件、升级） | Windows（Node 22.19.0）全量测试 42 个离线套件（2069 项）全过，15 个真实模型套件中 14 个一次全过、`concurrency` 复跑 31/31 全过（共 429 项，可选 `acceptance` 因未配 IDA MCP 跳过）；并用真实模型通过了从 npm 0.8.0 原地升级到候选安装包的完整流程（重连取回原结果、幂等重试、继续原会话）。 |
@@ -50,7 +52,7 @@
 
 - **Node.js ≥ 22.15**（本服务自身；用到 `node:zlib` 的 `zstdDecompressSync` 读 DSH 会话头）；
 - DSH 已安装，且 `~/.dsh` 下已有可用的 provider 与凭据（GUI 能正常聊天即可）；
-- **DSH 自己的 Node 要求**（`engines.node`）：`0.2.2` 起至少 ≥ 24.9，`0.2.3-alpha.1` 起为 `^24.22.3 || >=26.13.1`（`0.3.0-rc.3` 实测要求），以所装 DSH 的 `engines.node` 为准，由拉起 DSH 的运行时满足：
+- **DSH 自己的 Node 要求**（`engines.node`）：`0.2.2` 起至少 ≥ 24.9，`0.2.3-alpha.1` 起为 `^24.22.3 || >=26.13.1`（`0.3.0-rc.3`、`0.3.0-rc.5` 与 `0.4.0-alpha.1` 实测一致），以所装 DSH 的 `engines.node` 为准，由拉起 DSH 的运行时满足：
   用桌面版时是桌面版自带的运行时（无需本机 Node 24）；用 npm/npx 安装时是本服务所在的 node；
 
 ## DSH 从哪里来（自动识别，无需配置）
@@ -84,7 +86,7 @@ dsh-any-agent team status        # 团队开关与 profile
 - `registry_lock` 显示写锁状态和持有进程，`runs_dir` 检查结果目录能否写入和建立硬链接，`worktrees` 在占用超过 500 MiB 或扫描不完整时提示警告。
 - `profile`：是否存在、是否漂移、路由来源；
 - `daemon` 显示当前运行模式（常驻 `daemon`、直连 `direct`，或回退到直连的原因和日志路径）。检测到多个活跃常驻进程时会给出警告，并提示检查 `DSH_MCP_DAEMON_IGNORE_ENV`。
-- `dsh_storage` 以只读方式检查工作区注册表的 schema，并抽查会话日志文件名。
+- `dsh_storage` 以只读方式检查工作区注册表的 schema（支持 0.3.x 的 v2 与 0.4.0-alpha.1 的 v3 格式），并抽查会话日志文件名。
 - `workspace_sync`：检查注册表里已登记会话是否缺少 DSH 侧工作区同步条目（便于排查 GUI 列表可见性）；
 - `team`：`on` / `off` / `requested but unavailable`（版本或 profile 缺少兼容的团队配置）；
 - `config`：当前 permission、空闲回收、共享进程等生效值；

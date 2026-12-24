@@ -11,7 +11,7 @@
  * 用唯一文件名，这样"搜索候选目录"这个检查才有意义。
  */
 
-import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { McpClient } from './mcp-client.mjs';
@@ -100,10 +100,13 @@ try {
   for (const { j, s } of sends) {
     const ans = s.answer ?? '';
     const norm = (x) => x.replace(/[\\/]+/g, '\\').toLowerCase();
+    const realDir = (() => {
+      try { return realpathSync.native(j.dir); } catch { return j.dir; }
+    })();
     check(
       `会话 ${j.key} 自报的当前目录就是它的工作区`,
-      norm(ans).includes(norm(j.dir)),
-      `期望包含 ${j.dir}；实际答复: ${JSON.stringify(ans.slice(0, 260))}`,
+      norm(ans).includes(norm(j.dir)) || norm(ans).includes(norm(realDir)),
+      `期望包含 ${j.dir} 或 ${realDir}；实际答复: ${JSON.stringify(ans.slice(0, 260))}`,
     );
   }
 

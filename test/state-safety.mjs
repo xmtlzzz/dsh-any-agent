@@ -469,10 +469,12 @@ try {
   const workspace = join(formatHome, 'storages', 'workspace.json');
   mkdirSync(dirname(workspace), { recursive: true });
   writeFileSync(workspace, '{"unit":{"version":2}}');
-  check('Known workspace schema passes inspection', inspectDshStorageLayout(formatHome).status === 'ok');
+  check('Known workspace schema version 2 passes inspection', inspectDshStorageLayout(formatHome).status === 'ok');
   writeFileSync(workspace, '{"unit":{"version":3}}');
+  check('Known workspace schema version 3 passes inspection', inspectDshStorageLayout(formatHome).status === 'ok');
+  writeFileSync(workspace, '{"unit":{"version":4}}');
   check('Unknown workspace schema warns without rewriting it',
-    inspectDshStorageLayout(formatHome).status === 'warn' && readFileSync(workspace, 'utf8') === '{"unit":{"version":3}}');
+    inspectDshStorageLayout(formatHome).status === 'warn' && readFileSync(workspace, 'utf8') === '{"unit":{"version":4}}');
   const sessionDir = join(home, 'sessions', 'bucket', 'future');
   mkdirSync(sessionDir, { recursive: true });
   writeFileSync(join(sessionDir, 'session.v5.jsonl'), '');

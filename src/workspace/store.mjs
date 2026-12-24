@@ -2,7 +2,7 @@
  * DSH `workspace.json` 注册表读写、登记、回填、定向摘除与漂移检测。
  */
 
-import { DSH_WORKSPACE_SCHEMA_VERSION } from '../dsh-contract.mjs';
+import { DSH_WORKSPACE_SCHEMA_VERSION, DSH_WORKSPACE_SCHEMA_VERSIONS } from '../dsh-contract.mjs';
 import { writeJsonAtomic } from '../fs-atomic.mjs';
 import { pruneRegistryStages, withRegistryLockSync } from '../registry.mjs';
 import { randomUUID } from 'node:crypto';
@@ -40,7 +40,6 @@ function emptyDoc() {
       workspaceIds: [],
       archivedSessionIds: [],
       pinnedSessionIds: [],
-      defaultWorkspaceId: null,
     },
     tables: { workspaces: {} },
   };
@@ -59,20 +58,24 @@ function readDoc() {
     throw new Error(L(`workspace.json 结构异常（不是对象），已保持原样不写入: ${WORKSPACE_FILE}`, `Expected an object in workspace.json at ${WORKSPACE_FILE}`));
   }
   const doc = parsed;
-  if (doc.unit?.version != null && doc.unit.version !== DSH_WORKSPACE_SCHEMA_VERSION) {
+  if (doc.unit?.version != null && !DSH_WORKSPACE_SCHEMA_VERSIONS.includes(doc.unit.version)) {
     throw new Error(L(`workspace.json 版本不受支持: ${doc.unit.version}`, `Unsupported workspace.json version: ${doc.unit.version}`));
   }
-  for (const [field, value] of Object.entries({ global: doc.global, tables: doc.tables, 'tables.workspaces': doc.tables?.workspaces })) {
+  const containers = { global: doc.global, tables: doc.tables, 'tables.workspaces': doc.tables?.workspaces };
+  if (doc.unit?.version === 3) containers['tables.environments'] = doc.tables?.environments;
+  for (const [field, value] of Object.entries(containers)) {
     if (value !== undefined && (value === null || typeof value !== 'object' || Array.isArray(value))) {
       throw new Error(L(`workspace.json 字段 ${field} 必须是对象`, `Expected an object at workspace.json ${field}`));
     }
   }
   doc.global ??= emptyDoc().global;
+  if (doc.global.defaultWorkspaceId === null) delete doc.global.defaultWorkspaceId;
   doc.global.workspaceIds ??= [];
   doc.global.archivedSessionIds ??= [];
   doc.global.pinnedSessionIds ??= [];
   doc.tables ??= { workspaces: {} };
   doc.tables.workspaces ??= {};
+  if (doc.unit?.version === 3) doc.tables.environments ??= {};
   return doc;
 }
 
@@ -93,9 +96,24 @@ function workspaceTransaction(dryRun, action) {
 }
 
 function dropWorkspace(doc, id) {
+  const ws = doc.tables.workspaces[id];
   delete doc.tables.workspaces[id];
   doc.global.workspaceIds = (doc.global.workspaceIds ?? []).filter((x) => x !== id);
-  if (doc.global.defaultWorkspaceId === id) doc.global.defaultWorkspaceId = null;
+  if (doc.global.defaultWorkspaceId === id) delete doc.global.defaultWorkspaceId;
+  const envId = ws?.defaultEnvironmentId;
+  if (typeof envId === 'string' && doc.tables.environments && typeof doc.tables.environments === 'object' && !Array.isArray(doc.tables.environments)) {
+    const shared = Object.values(doc.tables.workspaces).some((other) => other?.defaultEnvironmentId === envId);
+    if (!shared) delete doc.tables.environments[envId];
+  }
+}
+
+/** 取工作区目录：优先旧版/未迁移记录的 `ws.path`，否则查 v3 默认 environment 的主目录。 */
+function workspacePath(doc, ws) {
+  if (typeof ws?.path === 'string') return ws.path;
+  const envId = ws?.defaultEnvironmentId;
+  if (typeof envId !== 'string') return '';
+  const resource = doc.tables?.environments?.[envId]?.resources?.[0];
+  return resource?.kind === 'dir' && typeof resource.path === 'string' ? resource.path : '';
 }
 
 /** 在已读入的 doc 里找到（或新建）某路径对应的工作区条目。 */
@@ -103,18 +121,36 @@ function ensureWorkspace(doc, cwd, nowIso) {
   const canon = canonicalPath(cwd);
   const target = normPath(canon);
   let wsId = Object.keys(doc.tables.workspaces).find(
-    (k) => normPath(doc.tables.workspaces[k]?.path) === target,
+    (k) => normPath(workspacePath(doc, doc.tables.workspaces[k])) === target,
   );
   let created = false;
   if (!wsId) {
     wsId = randomUUID();
-    doc.tables.workspaces[wsId] = {
-      path: canon,
-      title: basename(canon) || canon,
-      sessionIds: [],
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
+    const title = basename(canon) || canon;
+    if (doc.unit?.version === 3) {
+      const envId = randomUUID();
+      doc.tables.environments ??= {};
+      doc.tables.environments[envId] = {
+        resources: [{ kind: 'dir', path: canon }],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      doc.tables.workspaces[wsId] = {
+        title,
+        defaultEnvironmentId: envId,
+        sessionIds: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+    } else {
+      doc.tables.workspaces[wsId] = {
+        path: canon,
+        title,
+        sessionIds: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+    }
     if (!doc.global.workspaceIds.includes(wsId)) doc.global.workspaceIds.push(wsId);
     created = true;
   }
@@ -226,9 +262,10 @@ export function unregisterSessions(ids, { dryRun = false } = {}) {
         if (!removed) continue;
         res.sessions_removed += removed;
         ws.sessionIds = kept;
-        const isTestWs = isTestTempPath(ws.path) || isTestDesktopPath(ws.path) || isTestScratchPath(ws.path);
+        const p = workspacePath(doc, ws);
+        const isTestWs = isTestTempPath(p) || isTestDesktopPath(p) || isTestScratchPath(p);
         if (kept.length === 0 && isTestWs) {
-          res.workspaces_dropped.push({ id: wsId, path: ws.path });
+          res.workspaces_dropped.push({ id: wsId, path: p });
           dropWorkspace(doc, wsId);
         }
       }
@@ -258,8 +295,9 @@ function pruneWorkspacesBy(predicate, { dryRun = false, withCount = true } = {})
       const removed = [];
       for (const id of Object.keys(doc.tables.workspaces)) {
         const ws = doc.tables.workspaces[id];
-        if (!predicate(ws)) continue;
-        removed.push(withCount ? { id, path: ws.path, sessions: ws?.sessionIds?.length ?? 0 } : { id, path: ws.path });
+        const p = workspacePath(doc, ws);
+        if (!predicate(ws, p)) continue;
+        removed.push(withCount ? { id, path: p, sessions: ws?.sessionIds?.length ?? 0 } : { id, path: p });
         dropWorkspace(doc, id);
       }
       if (removed.length && !dryRun) writeDoc(doc);
@@ -273,34 +311,36 @@ function pruneWorkspacesBy(predicate, { dryRun = false, withCount = true } = {})
 /** 清掉"没有会话且路径已不存在"的空工作区条目。 */
 export function pruneEmptyWorkspaces({ dryRun = false } = {}) {
   return pruneWorkspacesBy(
-    (ws) => (ws?.sessionIds?.length ?? 0) === 0 && !existsSync(ws?.path ?? ''),
+    (ws, p) => (ws?.sessionIds?.length ?? 0) === 0 && Boolean(p) && !existsSync(p),
     { dryRun, withCount: false },
   );
 }
 
 /** 清理：把测试用的工作区条目从注册表移除（临时的 + 桌面测试目录 + `.state/ws-probe-*`）。 */
 export function pruneTestWorkspaces({ dryRun = false } = {}) {
-  return pruneWorkspacesBy((ws) => {
-    const p = ws?.path ?? '';
-    return Boolean(p) && (isTestTempPath(p) || isTestDesktopPath(p) || isTestScratchPath(p));
-  }, { dryRun });
+  return pruneWorkspacesBy((ws, p) =>
+    Boolean(p) && (isTestTempPath(p) || isTestDesktopPath(p) || isTestScratchPath(p)),
+  { dryRun });
 }
 
 /** 清理：把系统临时目录下的工作区条目从注册表移除（不动磁盘上的会话）。 */
 export function pruneTempWorkspaces({ dryRun = false } = {}) {
-  return pruneWorkspacesBy((ws) => isTempPath(ws?.path), { dryRun });
+  return pruneWorkspacesBy((ws, p) => isTempPath(p), { dryRun });
 }
 
 /** 列出当前注册表里的工作区。解析失败时抛错（由 CLI 显示可操作的错误）。 */
 export function listWorkspaces() {
   const doc = readDoc();
-  return Object.entries(doc.tables.workspaces).map(([id, w]) => ({
-    id,
-    path: w.path,
-    title: w.title,
-    sessions: w.sessionIds?.length ?? 0,
-    is_temp: isTempPath(w.path),
-  }));
+  return Object.entries(doc.tables.workspaces).map(([id, w]) => {
+    const p = workspacePath(doc, w);
+    return {
+      id,
+      path: p,
+      title: w.title,
+      sessions: w.sessionIds?.length ?? 0,
+      is_temp: isTempPath(p),
+    };
+  });
 }
 
 /** 检查已登记的项目会话是否仍出现在 DSH workspace.json 中（用于识别被 GUI 内存覆盖丢失的登记）。 */

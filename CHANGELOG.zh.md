@@ -12,6 +12,12 @@
 
 ## [Unreleased]
 
+## [0.8.9] — 2026-12-24
+
+- 新增 `workspace.json` v2/v3 双版本兼容（`src/dsh-contract.mjs` 与 `src/workspace/store.mjs`），支持 DSH `0.4.0-alpha.1` 的 `defaultEnvironmentId` 与 `tables.environments`（新建文件仍默认 v2 以兼容 `0.3.x`，删除工作区同步清理独占 environment，`pruneEmptyWorkspaces` 对无法解析/非 `dir` 资源保持 fail-closed，`dsh_doctor` 的 `dsh_storage` 接受 v2 与 v3）。
+- 修复 `workspace.json` 在新建空文档及删除默认工作区时写入 `defaultWorkspaceId: null` 的问题（改为省略并在读取时清理历史 `null`），满足 DSH `0.3.0-rc.5` 与 `0.4.0-alpha.1` 中 `dsh-workspace` 的 Zod 校验（`workspaceId.optional()`）。
+- 记录 DSH `0.3.0-rc.5` 全量兼容性实测（45 个离线套件 2,686 项 + 15 个真实模型套件 429 项 + 团队模式冒烟，写入 `DSH_COMPAT.fullSuiteRuns`），并完成 `0.4.0-alpha.1` 预览实测（保持 `DSH_COMPAT` 稳定区间为 `0.1.7 ~ 0.3.0`）；同步修复 `test/cycle.mjs`（`MAX_LIVE=2` 显式设 `DSH_MCP_SHARED_PROCESS=0`）、`test/workspace-effect.mjs`（Windows 联接点兼容 `realpathSync.native`）与 `test/win-acl.mjs`（macOS `/var` 符号链接 `realpathSync` 比较）。
+
 ## [0.8.8] — 2026-12-21
 
 - 官网首页新增中英文「近期版本更新」时间线，由 `website/src/releases.mjs` 生成并默认最多展示最近 4 个发布版本，附完整更新日志入口。
@@ -1356,7 +1362,8 @@
 - DSH profile 故意仍然叫 `dsh-mcp`，`DSH_MCP_*` 环境变量和 `# dsh-mcp:managed` 标记行也一样。这些都是已经落盘的
   标识符：改名会让现有的 profile、会话和客户端配置失联。产品名变了，磁盘上的契约没变。见 README 的常见问题。
 
-[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.8...HEAD
+[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.9...HEAD
+[0.8.9]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.8...v0.8.9
 [0.8.8]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.7...v0.8.8
 [0.8.7]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.6...v0.8.7
 [0.8.6]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.5...v0.8.6

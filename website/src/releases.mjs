@@ -10,6 +10,29 @@ export const RECENT_RELEASE_LIMIT = 4;
 
 export const RELEASES = Object.freeze([
   {
+    version: '0.8.9',
+    date: '2026-12-24',
+    tags: ['DSH 0.3.0-rc.5', 'DSH 0.4.0-alpha.1', 'Workspace v3', 'Compatibility'],
+    zh: {
+      summary: '新增 `workspace.json` v2/v3 双版本兼容以适配 DSH `0.4.0-alpha.1`，修复 `defaultWorkspaceId: null` 校验问题，并完成 `0.3.0-rc.5` 全量与 `0.4.0-alpha.1` 预览实测。',
+      highlights: [
+        '支持 `workspace.json` v2/v3（`defaultEnvironmentId` 与 `tables.environments`），新建默认保持 v2 以兼容 `0.3.x`，`dsh_doctor` 的 `dsh_storage` 同时接受 v2 与 v3',
+        '修复新建空文档或删除默认工作区写入 `defaultWorkspaceId: null` 导致的 `dsh-workspace` Zod 校验失败，读取时同步清理历史 `null`',
+        '删除工作区时同步清理独占 environment，`pruneEmptyWorkspaces` 对非 `dir` 或不可解析资源保持 fail-closed，新增 18 项存储安全回归检查',
+        '完成 DSH `0.3.0-rc.5` 全量实测（45 离线套件 2,686 项 + 15 真机模型套件 429 项 + 团队冒烟）及 `0.4.0-alpha.1` 预览实测，稳定兼容区间保持 `0.1.7 ~ 0.3.0`',
+      ],
+    },
+    en: {
+      summary: 'Adds dual `workspace.json` v2/v3 compatibility for DSH `0.4.0-alpha.1`, fixes `defaultWorkspaceId: null` validation, and completes `0.3.0-rc.5` full-suite and `0.4.0-alpha.1` preview verification.',
+      highlights: [
+        'Supports `workspace.json` v2 and v3 (`defaultEnvironmentId` and `tables.environments`); new files stay v2 for `0.3.x` compatibility, and `dsh_doctor` `dsh_storage` accepts both',
+        'Fixes `workspace.json` writing `defaultWorkspaceId: null` on empty docs or default-workspace removal (failing `dsh-workspace` Zod validation) and cleans legacy `null` on read',
+        'Cleans up exclusive environments when dropping a workspace, keeps `pruneEmptyWorkspaces` fail-closed for non-`dir` or unresolvable resources, and adds 18 storage-safety checks',
+        'Completes DSH `0.3.0-rc.5` full-suite verification (45 offline suites / 2,686 checks + 15 model suites / 429 checks + team smoke) and `0.4.0-alpha.1` preview testing; stable range stays `0.1.7 ~ 0.3.0`',
+      ],
+    },
+  },
+  {
     version: '0.8.8',
     date: '2026-12-21',
     tags: ['Defaults', 'Observability', 'Windows ACL', 'Review'],

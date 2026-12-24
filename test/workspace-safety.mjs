@@ -199,8 +199,10 @@ try {
       !ws.isTestScratchPath(join(canonicalScratch, 'ws-probe-1Suffix')));
   });
 
-  for (const invalid of [{ unit: { version: 3 } }, { global: [] }, { global: null },
-    { tables: false }, { tables: [] }, { tables: { workspaces: [] } }, { tables: { workspaces: null } }]) {
+  for (const invalid of [{ unit: { version: 4 } }, { global: [] }, { global: null },
+    { tables: false }, { tables: [] }, { tables: { workspaces: [] } }, { tables: { workspaces: null } },
+    { unit: { name: 'workspace', version: 3 }, tables: { workspaces: {}, environments: [] } },
+    { unit: { name: 'workspace', version: 3 }, tables: { workspaces: {}, environments: null } }]) {
     writeWorkspace(invalid);
     const original = readFileSync(workspaceFile, 'utf8');
     assert.throws(ws.listWorkspaces, /workspace\.json/);
@@ -287,6 +289,202 @@ try {
   check('Workspace lock and staging directories stay out of DSH storages',
     readFileSync(workspaceFile + '.lock', 'utf8') === 'keep' &&
     !readdirSync(dirname(workspaceFile), { withFileTypes: true }).some((e) => e.isDirectory() && /\.lock(?:-|$)/.test(e.name)));
+
+  console.log('\n[6] v3 工作区：environments 映射的读写/回填/清理与防误删');
+
+  // emptyDoc（删除后重新创建）不写入 defaultWorkspaceId: null。
+  rmSync(workspaceFile, { force: true });
+  const fresh = ws.registerWorkspace(join(root, 'fresh-v3-empty'), 'fresh-session');
+  const freshDoc = JSON.parse(readFileSync(workspaceFile, 'utf8'));
+  check('★ 新建 workspace.json 的 emptyDoc 省略 defaultWorkspaceId（不是 null）',
+    fresh.registered === true && !('defaultWorkspaceId' in freshDoc.global), JSON.stringify(freshDoc.global));
+
+  // readDoc 只清理历史 null，不影响字符串值。
+  const v3EmptyBase = {
+    unit: { name: 'workspace', version: 3 },
+    global: { initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] },
+    tables: { workspaces: {}, environments: {} },
+  };
+  writeWorkspace({
+    unit: { name: 'workspace', version: 3 },
+    global: { ...v3EmptyBase.global, defaultWorkspaceId: null },
+    tables: v3EmptyBase.tables,
+  });
+  const nullClean = ws.registerWorkspace(join(root, 'v3-null-clean'), 'v3-null-session');
+  const nullDoc = JSON.parse(readFileSync(workspaceFile, 'utf8'));
+  check('★ readDoc 清理历史 defaultWorkspaceId: null',
+    nullClean.registered === true && !('defaultWorkspaceId' in nullDoc.global));
+
+  writeWorkspace({
+    unit: { name: 'workspace', version: 3 },
+    global: { ...v3EmptyBase.global, workspaceIds: ['ws-keep-default'], defaultWorkspaceId: 'ws-keep-default' },
+    tables: {
+      workspaces: {
+        'ws-keep-default': { title: 'keep', defaultEnvironmentId: 'env-keep', sessionIds: ['keep-session'], createdAt: '', updatedAt: '' },
+      },
+      environments: {
+        'env-keep': { resources: [{ kind: 'dir', path: ws.canonicalPath(join(root, 'v3-keep-default')) }], createdAt: '', updatedAt: '' },
+      },
+    },
+  });
+  ws.registerWorkspace(join(root, 'v3-string-default'), 'v3-string-session');
+  const stringDoc = JSON.parse(readFileSync(workspaceFile, 'utf8'));
+  check('readDoc 保留字符串 defaultWorkspaceId', stringDoc.global.defaultWorkspaceId === 'ws-keep-default');
+
+  // v3 新建：写入独占 environment，工作区记录不含 path。
+  writeWorkspace(v3EmptyBase);
+  const v3Project = join(root, 'v3-project');
+  mkdirSync(v3Project, { recursive: true });
+  const v3Reg = ws.registerWorkspace(v3Project, 'v3-session-1');
+  const v3Doc = JSON.parse(readFileSync(workspaceFile, 'utf8'));
+  const v3WsId = v3Reg.workspace_id;
+  const v3Ws = v3Doc.tables.workspaces[v3WsId];
+  const v3EnvId = v3Ws?.defaultEnvironmentId;
+  const v3Env = v3Doc.tables.environments?.[v3EnvId];
+  check('★ v3 新建工作区写入独占 environment，工作区记录不含 path',
+    v3Reg.registered === true && v3Reg.workspace_created === true &&
+    !('path' in (v3Ws ?? {})) && typeof v3EnvId === 'string' &&
+    v3Env?.resources?.length === 1 && v3Env.resources[0].kind === 'dir' &&
+    v3Env.resources[0].path === ws.canonicalPath(v3Project),
+    JSON.stringify({ v3Ws, v3Env }));
+  check('v3 新建工作区不产生 defaultWorkspaceId 键',
+    !('defaultWorkspaceId' in v3Doc.global));
+  const v3Listed = ws.listWorkspaces().find((w) => w.id === v3WsId);
+  check('v3 listWorkspaces 从 environment 解析目录',
+    v3Listed?.path === ws.canonicalPath(v3Project) && v3Listed?.is_temp === true,
+    JSON.stringify(v3Listed));
+  const missing = ws.missingRegisteredSessions([
+    { id: 'v3-session-1', cwd: v3Project },
+    { id: 'v3-session-missing', cwd: v3Project },
+  ]);
+  check('v3 missingRegisteredSessions 正常识别已登记会话',
+    missing.checked === 2 && missing.missing.length === 1 && missing.missing[0] === 'v3-session-missing',
+    JSON.stringify(missing));
+
+  // 删除默认工作区：键省略，且连带删除独占 environment。
+  v3Doc.global.defaultWorkspaceId = v3WsId;
+  writeWorkspace(v3Doc);
+  const dropped = ws.unregisterSessions(['v3-session-1']);
+  const afterDrop = JSON.parse(readFileSync(workspaceFile, 'utf8'));
+  check('★ v3 删除默认工作区后省略 defaultWorkspaceId（不是 null）',
+    dropped.workspaces_dropped.some((w) => w.id === v3WsId) &&
+    !('defaultWorkspaceId' in afterDrop.global), JSON.stringify(afterDrop.global));
+  check('★ v3 删除工作区连带删除其独占 environment',
+    !afterDrop.tables.workspaces[v3WsId] && !afterDrop.tables.environments[v3EnvId],
+    JSON.stringify(afterDrop.tables));
+
+  // 回填：v3 下为磁盘会话新建工作区 + environment，并复用同一目录。
+  const v3BackfillProject = join(root, 'v3-backfill-project');
+  mkdirSync(v3BackfillProject, { recursive: true });
+  seedSession('v3-backfill-session-1', v3BackfillProject);
+  const bf = ws.backfillWorkspaces({ includeTemp: true });
+  const bfDoc = JSON.parse(readFileSync(workspaceFile, 'utf8'));
+  const bfWsEntry = Object.entries(bfDoc.tables.workspaces).find(([, w]) => {
+    const env = bfDoc.tables.environments?.[w.defaultEnvironmentId];
+    return env?.resources?.[0]?.kind === 'dir' && env.resources[0].path === ws.canonicalPath(v3BackfillProject);
+  });
+  check('★ v3 回填为磁盘会话新建工作区并写入 environment',
+    bf.error === null && bf.workspaces_created >= 1 && Boolean(bfWsEntry) &&
+    !('path' in bfWsEntry[1]) && bfWsEntry[1].sessionIds.includes('v3-backfill-session-1'),
+    JSON.stringify(bf));
+  const bfEnvId = bfWsEntry?.[1]?.defaultEnvironmentId;
+  const reuse = ws.registerWorkspace(v3BackfillProject, 'v3-backfill-session-2');
+  const reuseDoc = JSON.parse(readFileSync(workspaceFile, 'utf8'));
+  check('v3 ensureWorkspace 通过 environment 路径匹配已有工作区，不重复建 environment',
+    reuse.registered === true && reuse.workspace_created === false &&
+    reuse.workspace_id === bfWsEntry?.[0] && reuseDoc.tables.workspaces[bfWsEntry?.[0]]?.defaultEnvironmentId === bfEnvId &&
+    reuseDoc.tables.workspaces[bfWsEntry?.[0]]?.sessionIds.includes('v3-backfill-session-2') &&
+    Object.keys(reuseDoc.tables.environments).filter((id) => id === bfEnvId).length === 1,
+    JSON.stringify({ reuse, envId: bfEnvId }));
+
+  // 清理路径同样按 environment 解析。
+  const pruneTarget = ws.pruneTestWorkspaces();
+  const prunedDoc = JSON.parse(readFileSync(workspaceFile, 'utf8'));
+  check('★ v3 pruneTestWorkspaces 清理测试工作区并连带清理其独占 environment',
+    pruneTarget.removed.some((r) => r.id === bfWsEntry?.[0] && r.path === ws.canonicalPath(v3BackfillProject)) &&
+    !prunedDoc.tables.workspaces[bfWsEntry?.[0]] && !prunedDoc.tables.environments[bfEnvId],
+    JSON.stringify(pruneTarget.removed));
+  const pruneList = ws.pruneTempWorkspaces();
+  check('v3 pruneTempWorkspaces 正常返回', Array.isArray(pruneList.removed));
+
+  // 防误删：共享 environment 不随单个工作区删除而删掉；
+  // 非测试工作区即使会话被摘掉也保留工作区与 environment。
+  writeWorkspace({
+    unit: { name: 'workspace', version: 3 },
+    global: { initialized: true, workspaceIds: ['ws-shared-a', 'ws-shared-b'], archivedSessionIds: [], pinnedSessionIds: [] },
+    tables: {
+      workspaces: {
+        'ws-shared-a': { title: 'a', defaultEnvironmentId: 'env-shared', sessionIds: ['shared-session-a'], createdAt: '', updatedAt: '' },
+        'ws-shared-b': { title: 'b', defaultEnvironmentId: 'env-shared', sessionIds: ['shared-session-b'], createdAt: '', updatedAt: '' },
+      },
+      environments: {
+        'env-shared': { resources: [{ kind: 'dir', path: ws.canonicalPath(join(root, 'v3-shared')) }], createdAt: '', updatedAt: '' },
+      },
+    },
+  });
+  ws.unregisterSessions(['shared-session-a']);
+  const sharedDoc = JSON.parse(readFileSync(workspaceFile, 'utf8'));
+  check('★ v3 删除工作区时保留仍被其它工作区引用的共享 environment',
+    !sharedDoc.tables.workspaces['ws-shared-a'] && Boolean(sharedDoc.tables.workspaces['ws-shared-b']) &&
+    Boolean(sharedDoc.tables.environments['env-shared']), JSON.stringify(sharedDoc.tables));
+  ws.unregisterSessions(['shared-session-b']);
+  const sharedGone = JSON.parse(readFileSync(workspaceFile, 'utf8'));
+  check('v3 最后一个引用者删除后清理该 environment',
+    !sharedGone.tables.workspaces['ws-shared-b'] && !sharedGone.tables.environments['env-shared'],
+    JSON.stringify(sharedGone.tables));
+
+  const realProject = join(homedir(), 'v3-real-project');
+  writeWorkspace({
+    unit: { name: 'workspace', version: 3 },
+    global: { initialized: true, workspaceIds: ['ws-real-v3'], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: 'ws-real-v3' },
+    tables: {
+      workspaces: {
+        'ws-real-v3': { title: 'real', defaultEnvironmentId: 'env-real', sessionIds: ['real-v3-session'], createdAt: '', updatedAt: '' },
+      },
+      environments: {
+        'env-real': { resources: [{ kind: 'dir', path: ws.canonicalPath(realProject) }], createdAt: '', updatedAt: '' },
+      },
+    },
+  });
+  ws.unregisterSessions(['real-v3-session']);
+  const realDoc = JSON.parse(readFileSync(workspaceFile, 'utf8'));
+  check('★ v3 非测试工作区在会话被摘掉后保留工作区、environment 与默认标记',
+    realDoc.tables.workspaces['ws-real-v3']?.sessionIds.length === 0 &&
+    Boolean(realDoc.tables.environments['env-real']) && realDoc.global.defaultWorkspaceId === 'ws-real-v3',
+    JSON.stringify(realDoc));
+
+  // pruneEmptyWorkspaces：缺失目录的无会话 dir 工作区可删；路径无法解析时 fail-closed 保留。
+  const missingDir = join(root, 'v3-empty-missing-dir');
+  writeWorkspace({
+    unit: { name: 'workspace', version: 3 },
+    global: {
+      initialized: true,
+      workspaceIds: ['ws-empty-dir', 'ws-remote', 'ws-no-env'],
+      archivedSessionIds: [],
+      pinnedSessionIds: [],
+    },
+    tables: {
+      workspaces: {
+        'ws-empty-dir': { title: 'empty-dir', defaultEnvironmentId: 'env-empty-dir', sessionIds: [], createdAt: '', updatedAt: '' },
+        'ws-remote': { title: 'remote', defaultEnvironmentId: 'env-remote', sessionIds: [], createdAt: '', updatedAt: '' },
+        'ws-no-env': { title: 'no-env', defaultEnvironmentId: 'env-missing', sessionIds: [], createdAt: '', updatedAt: '' },
+      },
+      environments: {
+        'env-empty-dir': { resources: [{ kind: 'dir', path: ws.canonicalPath(missingDir) }], createdAt: '', updatedAt: '' },
+        'env-remote': { resources: [{ kind: 'remote', path: 'remote://example' }], createdAt: '', updatedAt: '' },
+      },
+    },
+  });
+  const emptyPruned = ws.pruneEmptyWorkspaces();
+  const emptyPrunedDoc = JSON.parse(readFileSync(workspaceFile, 'utf8'));
+  check('★ v3 pruneEmptyWorkspaces 删除路径不存在且无会话的 dir 工作区及其独占 environment',
+    !emptyPruned.error && emptyPruned.removed.some((r) => r.id === 'ws-empty-dir') &&
+    !emptyPrunedDoc.tables.workspaces['ws-empty-dir'] && !emptyPrunedDoc.tables.environments['env-empty-dir'],
+    JSON.stringify({ emptyPruned, tables: emptyPrunedDoc.tables }));
+  check('★ v3 pruneEmptyWorkspaces 保留无法解析路径的无会话工作区（非 dir 资源 / 缺失 environment）',
+    Boolean(emptyPrunedDoc.tables.workspaces['ws-remote']) && Boolean(emptyPrunedDoc.tables.environments['env-remote']) &&
+    Boolean(emptyPrunedDoc.tables.workspaces['ws-no-env']),
+    JSON.stringify(emptyPrunedDoc.tables));
 } catch (e) {
   failed++;
   console.log(`\n✗ 异常中断: ${e.message}\n${e.stack}`);

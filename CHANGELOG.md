@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.9] — 2026-12-24
+
+- Added dual-version `workspace.json` v2/v3 compatibility (`src/dsh-contract.mjs` and `src/workspace/store.mjs`), supporting DSH `0.4.0-alpha.1`'s `defaultEnvironmentId` and `tables.environments` (new files still default to v2 for `0.3.x` compatibility, deleting a workspace also cleans up its exclusive environment, `pruneEmptyWorkspaces` stays fail-closed for unresolvable/non-`dir` resources, and `dsh_doctor`'s `dsh_storage` accepts both v2 and v3).
+- Fixed `workspace.json` writing `defaultWorkspaceId: null` when creating a new empty document or deleting the default workspace (now omitted, and historical `null` is cleaned on read), satisfying `dsh-workspace`'s Zod validation (`workspaceId.optional()`) in DSH `0.3.0-rc.5` and `0.4.0-alpha.1`.
+- Recorded the full-suite compatibility test for DSH `0.3.0-rc.5` (45 offline suites, 2,686 checks + 15 real-provider model suites, 429 checks + team-mode smoke, written to `DSH_COMPAT.fullSuiteRuns`) and completed preview testing for `0.4.0-alpha.1` (keeping the stable `DSH_COMPAT` range at `0.1.7 ~ 0.3.0`); also fixed `test/cycle.mjs` (`MAX_LIVE=2` explicitly sets `DSH_MCP_SHARED_PROCESS=0`), `test/workspace-effect.mjs` (Windows junction compatibility via `realpathSync.native`), and `test/win-acl.mjs` (macOS `/var` symlink `realpathSync` comparison).
+
 ## [0.8.8] — 2026-12-21
 
 - Added a bilingual "Recent releases" timeline to the homepage, generated from `website/src/releases.mjs` and capped at the latest four released versions by default, with a link to the full changelog.
@@ -1829,7 +1835,8 @@ First public release, published to npm as [`dsh-any-agent`](https://www.npmjs.co
   profiles, sessions and client configs. The product name changed; the on-disk
   contract did not. See the README FAQ.
 
-[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.8...HEAD
+[Unreleased]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.9...HEAD
+[0.8.9]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.8...v0.8.9
 [0.8.8]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.7...v0.8.8
 [0.8.7]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.6...v0.8.7
 [0.8.6]: https://github.com/xmtlzzz/dsh-any-agent/compare/v0.8.5...v0.8.6

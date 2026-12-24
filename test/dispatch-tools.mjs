@@ -785,8 +785,8 @@ console.log('\n[6b] DSH 版本档位与 npx 缓存识别');
     assert.equal(lvl('0.2.2-rc.1'), 'verified');
     assert.equal(dshVersionStatus('0.2.2-rc.1').status, 'ok');
   });
-  check('★ DSH 0.3.0-rc.2 / 0.3.0-rc.3（全量实测过）→ verified/ok', () => {
-    for (const v of ['0.3.0-rc.2', '0.3.0-rc.3']) {
+  check('★ DSH 0.3.0-rc.2 / 0.3.0-rc.3 / 0.3.0-rc.5（全量实测过）→ verified/ok', () => {
+    for (const v of ['0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.5']) {
       assert.equal(lvl(v), 'verified');
       assert.equal(dshVersionStatus(v).status, 'ok');
     }
@@ -799,6 +799,7 @@ console.log('\n[6b] DSH 版本档位与 npx 缓存识别');
       ['0.2.2-rc.3', '0.8.1'],
       ['0.3.0-rc.2', '0.8.7'],
       ['0.3.0-rc.3', '0.8.7'],
+      ['0.3.0-rc.5', '0.8.9'],
     ]) {
       const s = dshVersionStatus(version);
       assert.equal(s.rerun, true);
@@ -826,6 +827,10 @@ console.log('\n[6b] DSH 版本档位与 npx 缓存识别');
     assert.equal(dshVersionStatus('0.3.1-rc.1').status, 'warn');
   });
   check('0.3.1 → unverified', () => assert.equal(lvl('0.3.1'), 'unverified'));
+  check('★ 0.4.0-alpha.1 → unverified/warn（预览版仍未纳入已验证区间）', () => {
+    assert.equal(lvl('0.4.0-alpha.1'), 'unverified');
+    assert.equal(dshVersionStatus('0.4.0-alpha.1').status, 'warn');
+  });
   check('unverified 的说明里写明已验证区间（不再写死“只覆盖到 0.1.x”）', () =>
     assert.match(dshVersionStatus('0.3.1').note, /0\.1\.7 ~ 0\.3\.0/));
   check('Windows npx 缓存路径被识别', () =>

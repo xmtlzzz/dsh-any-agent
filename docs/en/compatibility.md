@@ -12,6 +12,8 @@ upgrading DSH, and run `dsh_doctor` afterwards.
 
 | dsh-any-agent | DSH | Status | Notes |
 |---|---|---|---|
+| 0.8.9 | `0.3.0-rc.5` (npm + desktop bundled runtime) | ✅ Verified (full suite) | On Windows against DSH 0.3.0-rc.5 on 2026-12-24 (Node 22.19.0, DSH runtime Node 24.22.3), all 45 offline suites (2,686 checks, including `test/smoke.mjs` 56/56 and `DSH_MCP_TEAM=1` team-mode smoke 56/56) and all 15 real-provider model suites (429 checks; optional `acceptance` skipped without IDA MCP) passed. Fixed `workspace.json` writing `defaultWorkspaceId: null`, which failed DSH `dsh-workspace` Zod validation. |
+| 0.8.9 | `0.4.0-alpha.1` (preview alpha) | ⚠️ Preview tested (ACP, workspace v3) | On Windows against DSH 0.4.0-alpha.1 on 2026-12-24 (Node 22.19.0, DSH runtime Node 24.22.3), all 45 offline suites (2,686 checks, including `smoke` and `DSH_MCP_TEAM=1` 56/56) and all 15 real-provider model suites (429 checks, `acceptance` skipped) passed. The code now adds dual `workspace.json` v2/v3 compatibility (`tables.environments` / `defaultEnvironmentId`) and passed a real `dsh --profile web` v2→v3 migration and reload check. Because `0.4.0` is still alpha, `DSH_COMPAT` keeps the stable `0.1.7 ~ 0.3.0` range and `dsh_doctor` continues to report it as `unverified`. |
 | 0.8.7 | `0.3.0-rc.3` (desktop app) | ✅ Verified (offline suite, smoke) | On Windows against local desktop DSH 0.3.0-rc.3 (2026-12-17), all 43 offline suites (2,445 checks, including `test/smoke.mjs` 56/56) passed; real-provider model suites could not complete because the provider account returned HTTP 402 (insufficient funds) — run `--all` before release. |
 | 0.8.7 | `0.3.0-rc.2` (desktop app) | ✅ Verified (offline suite, smoke) | On Windows against local desktop DSH 0.3.0-rc.2, all 43 offline suites (2,445 checks, including `test/smoke.mjs` 56/56) passed; run `--all` real-provider model suites before release. |
 | 0.8.1 | `0.2.2-rc.3` (desktop app) | ✅ Verified (full suite, upgrade) | On Windows (Node 22.19.0), all 42 offline suites (2,069 checks) passed, and 14 of 15 real-provider model suites passed on the first run with `concurrency` passing 31/31 on re-run (429 model checks total; optional `acceptance` skipped without IDA MCP). Real-provider in-place tarball upgrade from npm 0.8.0 also passed (result retrieval after reconnect, idempotent replay, and continuing the existing session). |
@@ -52,7 +54,7 @@ upgrading DSH, and run `dsh_doctor` afterwards.
 
 - **Node.js ≥ 22.15** for this server (uses `zstdDecompressSync` from `node:zlib` to read DSH session headers);
 - DSH installed and `~/.dsh` already has a working provider and credentials (the GUI can chat);
-- **DSH's own Node requirement** (`engines.node`): ≥ 24.9 from 0.2.2, `^24.22.3 || >=26.13.1` from 0.2.3-alpha.1 (the requirement verified for 0.3.0-rc.3), read from the installed DSH, is met by whatever runtime launches DSH:
+- **DSH's own Node requirement** (`engines.node`): ≥ 24.9 from 0.2.2, `^24.22.3 || >=26.13.1` from 0.2.3-alpha.1 (tested consistently for 0.3.0-rc.3, 0.3.0-rc.5 and 0.4.0-alpha.1), read from the installed DSH, is met by whatever runtime launches DSH:
   the desktop app's bundled runtime when DSH comes from the desktop app (no local Node 24 needed), or this server's node for npm/npx installs;
 - Team mode requires DSH `>= 0.1.7-0` and a compatible profile. DSH through `0.2.2-rc.1` uses the experimental team packages. DSH `0.2.2-rc.2` onward uses session team mode. See the [team mode guide](team.md).
 
@@ -88,7 +90,7 @@ In an MCP client, call `dsh_doctor`. The heading distinguishes a clean result, w
 - `registry_lock` reports the writer lock and its owner. `runs_dir` checks writes and hard links. `worktrees` warns above 500 MiB or when the size scan is incomplete.
 - `profile`: exists, drift, route source;
 - `daemon` reports the active runtime mode (`daemon`, `direct`, or fallback with the reason and log path). Multiple active resident daemons raise a warning with a `DSH_MCP_DAEMON_IGNORE_ENV` hint.
-- `dsh_storage` checks the workspace registry schema and samples session log filenames. The check is read-only.
+- `dsh_storage` checks the workspace registry schema (supporting v2 used by 0.3.x and v3 used by 0.4.0-alpha.1) and samples session log filenames. The check is read-only.
 - `workspace_sync`: checks whether registered sessions are missing corresponding entries in DSH's workspace registry;
 - `team`: `on` / `off` / `requested but unavailable` (the version or profile lacks compatible team configuration);
 - `config`: effective permission, idle reaping, shared process, and so on;

@@ -8,6 +8,7 @@ export const DSH_SESSION_LOG_FILE = 'session.v' + DSH_SESSION_LOG_VERSION + '.js
 export const DSH_SESSION_LOG_PATTERN = /^session\.v(\d+)\.jsonl(?:\.zstd)?$/;
 export const DSH_WORKSPACE_REL = Object.freeze(['storages', 'workspace.json']);
 export const DSH_WORKSPACE_SCHEMA_VERSION = 2;
+export const DSH_WORKSPACE_SCHEMA_VERSIONS = Object.freeze([2, 3]);
 export const DSH_PROJCACHE_REL = Object.freeze(['storages', 'session_projcache', 'sessions']);
 export const DSH_PROJCACHE_ROWS = Object.freeze({
   title: 'title', model: 'modelSelection', metadata: 'sessionListMetadata', usage: 'tokenUsage',
@@ -51,7 +52,7 @@ export function inspectDshStorageLayout(dshHome) {
   let drift = false;
   try {
     workspaceVersion = JSON.parse(readFileSync(join(dshHome, ...DSH_WORKSPACE_REL), 'utf8'))?.unit?.version ?? null;
-    drift = workspaceVersion !== DSH_WORKSPACE_SCHEMA_VERSION;
+    drift = !DSH_WORKSPACE_SCHEMA_VERSIONS.includes(workspaceVersion);
   } catch (error) {
     drift = error instanceof SyntaxError;
   }
