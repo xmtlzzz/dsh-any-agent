@@ -1,7 +1,8 @@
-# The npm package itself has zero runtime dependencies (enforced by package-check),
-# and website/ has none either. What does have versions to track:
+# The npm package itself has zero runtime dependencies (enforced by package-check).
+# What does have versions to track:
 #   - the GitHub Actions used by the workflows;
-#   - video/ (Remotion + React, pinned exactly; not part of the npm package).
+#   - video/ (Remotion + React, pinned exactly; not part of the npm package);
+#   - website/ (Astro + Starlight, not part of the npm package).
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -26,3 +27,13 @@ updates:
         patterns: ['react', 'react-dom']
     commit-message:
       prefix: 'chore(video)'
+
+  - package-ecosystem: npm
+    directory: /website
+    schedule:
+      interval: monthly
+    groups:
+      astro:
+        patterns: ['astro', '@astrojs/starlight']
+    commit-message:
+      prefix: 'chore(website)'
