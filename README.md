@@ -12,7 +12,7 @@
 [![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg?style=flat-square)](package.json)
 [![tests](https://img.shields.io/github/actions/workflow/status/xmtlzzz/dsh-any-agent/tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/xmtlzzz/dsh-any-agent/actions/workflows/tests.yml)
 
-[Website](https://dsh-any-agent.xmtlz.dev/) · [Quick start](#quick-start) · [Features](#-why-its-different) · [Tools](#-tools) · [Live view](#-live-view-see-what-the-dispatched-work-is-doing) · [Usage notes](docs/en/caveats.md) · [Changelog](CHANGELOG.md)
+[Website](https://dsh-any-agent.xmtlz.dev/) · [Quick start](#quick-start) · [Features](#-why-its-different) · [Tools](#-tools) · [Live view](#-live-view-see-what-the-dispatched-work-is-doing) · [Usage notes](docs/en/caveats.md) · [Discussions](https://github.com/xmtlzzz/dsh-any-agent/discussions) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -113,8 +113,30 @@ Replace `codex` with your client ID, such as `claude-code`, `cursor`, or `vscode
 
 Only using Cursor or VS Code? Add it in one click instead (runs `npx -y dsh-any-agent@latest`; DSH still has to be installed):
 
-[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/install-mcp?name=dsh-any-agent&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImRzaC1hbnktYWdlbnRAbGF0ZXN0Il19)
-[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_MCP_server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=dsh-any-agent&config=%7B%22name%22%3A%22dsh-any-agent%22%2C%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22dsh-any-agent%40latest%22%5D%7D)
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://dsh-any-agent.xmtlz.dev/go/cursor?from=readme)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_MCP_server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://dsh-any-agent.xmtlz.dev/go/vscode?from=readme)
+
+<details>
+<summary><strong>One-click / one-command install for all 10 clients</strong></summary>
+
+The one-click links run `npx -y dsh-any-agent@latest` through the site's `/go/*` routes; DSH still has to be installed first. `dsh-any-agent-setup --only <id>` previews the change and `--yes` writes it (it backs up each config first; see [Setup](docs/en/install.md) for the file each client touches).
+
+| Client | One-click / one-command | `--only` id |
+|---|---|---|
+| Cursor | [Add to Cursor](https://dsh-any-agent.xmtlz.dev/go/cursor?from=readme) or `dsh-any-agent-setup --only cursor --yes` | `cursor` |
+| VS Code | [Install in VS Code](https://dsh-any-agent.xmtlz.dev/go/vscode?from=readme) or `dsh-any-agent-setup --only vscode --yes` | `vscode` |
+| Claude Code | `dsh-any-agent-setup --only claude-code --yes` (manual fallback: `claude mcp add dsh-any-agent -- npx -y dsh-any-agent@latest`) | `claude-code` |
+| Claude Desktop | `dsh-any-agent-setup --only claude-desktop --yes` | `claude-desktop` |
+| Codex | `dsh-any-agent-setup --only codex --yes` | `codex` |
+| Windsurf | `dsh-any-agent-setup --only windsurf --yes` | `windsurf` |
+| Zed | `dsh-any-agent-setup --only zed --yes` | `zed` |
+| Gemini CLI | `dsh-any-agent-setup --only gemini --yes` | `gemini` |
+| Antigravity | `dsh-any-agent-setup --only antigravity --yes` | `antigravity` |
+| opencode | `dsh-any-agent-setup --only opencode --yes` | `opencode` |
+
+Any other client that speaks MCP over stdio: `{"command":"npx","args":["-y","dsh-any-agent@latest"]}`. New: questions, setups and feature ideas are welcome in [Discussions](https://github.com/xmtlzzz/dsh-any-agent/discussions).
+
+</details>
 
 > **Want to see it first?** Watch the [54-second promo](https://dsh-any-agent.xmtlz.dev/en/#video) — dispatch, interject, the sentinel landing and the caller's review, with the terminal replayed from a real run:
 >

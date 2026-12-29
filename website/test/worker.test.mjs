@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { handleStars, handleVersion } from '../src/worker.mjs';
+import worker, { GO_TARGETS, handleGo, handleStars, handleVersion } from '../src/worker.mjs';
 
 /** Workers 的 caches.default 的最小替身：按 URL 存响应（TTL 不模拟，"过期"用删条目表示）。 */
 function fakeCache() {
@@ -153,6 +153,43 @@ test('worker: every other path goes to the static assets', async () => {
   const res = await worker.fetch(req('/en/'), env);
   assert.equal(await res.text(), 'asset');
   assert.deepEqual(seen, ['/en/']);
+});
+
+test('go: whitelisted targets redirect, log the source, and reject everything else', async (t) => {
+  const logs = [];
+  t.mock.method(console, 'log', (...args) => logs.push(args.map(String).join(' ')));
+
+  const res = await handleGo(req('/go/cursor?from=v2ex'), {});
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('location'), GO_TARGETS.cursor);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
+  const entry = JSON.parse(logs.at(-1) ?? '{}');
+  assert.deepEqual([entry.event, entry.target, entry.from], ['go', 'cursor', 'v2ex']);
+
+  const internal = await handleGo(req('/go/install?from=readme'), {});
+  assert.equal(internal.headers.get('location'), 'https://site.example/docs/install/');
+
+  const head = await handleGo(new Request(req('/go/npm'), { method: 'HEAD' }), {});
+  assert.equal(head.status, 302);
+  assert.equal(head.body, null);
+  assert.equal(head.headers.get('location'), GO_TARGETS.npm);
+
+  // Only whitelisted keys are redirects, and unsafe `from` values are dropped from logs.
+  assert.equal((await handleGo(req('/go/nope'), {})).status, 404);
+  assert.equal((await handleGo(req('/go/__proto__'), {})).status, 404);
+  assert.equal((await handleGo(new Request(req('/go/cursor'), { method: 'POST' }), {})).status, 405);
+  await handleGo(req('/go/cursor?from=%3Cscript%3E'), {});
+  assert.equal(JSON.parse(logs.at(-1) ?? '{}').from, '');
+});
+
+test('worker: /go routes are handled before static assets', async () => {
+  const seen = [];
+  const env = { ASSETS: { fetch: async (r) => (seen.push(new URL(r.url).pathname), new Response('asset')) } };
+  const res = await worker.fetch(req('/go/vscode?from=site'), env);
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('location'), GO_TARGETS.vscode);
+  assert.deepEqual(seen, []);
 });
 
 test('version: asks npm once, caches the version, and falls back to GitHub release', async () => {

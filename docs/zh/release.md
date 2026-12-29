@@ -54,7 +54,7 @@ git push origin vx.y.z
 
 **重发某个旧版本的 Release 说明**：Actions → release → Run workflow，填已有的 tag（如 `v0.6.2`）。npm 那一步会因为版本已存在而跳过。
 
-**官网自动部署（`.github/workflows/website-deploy.yml`）**：合并到 `main` 且改动涉及 `website/**`、`docs/brand/header.jpg` 或 `docs/images/dashboard.{zh,en}.png` 时，工作流会自动跑 `npm --prefix website run check` 并发布到 Cloudflare Workers（也可在 Actions → `website-deploy` → Run workflow 手动触发）。**一次性配置**：仓库 Settings → Secrets and variables → Actions 中添加 `CLOUDFLARE_API_TOKEN`（具备 `Workers Scripts: Edit` 权限；若 token 覆盖多个账号再补 `CLOUDFLARE_ACCOUNT_ID`）。未配置前，push 仍会执行构建与测试并输出配置提示而不会让 CI 报红，仍可用本机 `npm --prefix website run deploy` 手动部署。
+**官网自动部署（`.github/workflows/website-deploy.yml`）**：合并到 `main` 且改动涉及 `website/**`、`docs/{zh,en}/**`、`README*.md`、`CHANGELOG*.md`、`docs/brand/header.jpg` 或 `docs/images/dashboard.{zh,en}.png` 时，工作流会自动跑 `npm --prefix website run check` 并发布到 Cloudflare Workers（也可在 Actions → `website-deploy` → Run workflow 手动触发）。**一次性配置**：仓库 Settings → Secrets and variables → Actions 中添加 `CLOUDFLARE_API_TOKEN`（具备 `Workers Scripts: Edit` 权限；若 token 覆盖多个账号再补 `CLOUDFLARE_ACCOUNT_ID`）。未配置前，push 仍会执行构建与测试并输出配置提示而不会让 CI 报红，仍可用本机 `npm --prefix website run deploy` 手动部署。
 
 **发布后看到 404，不要当成失败。** npm 对新版本是异步入库（返回 `PUT 202` 而不是 `200`），几秒后去查 registry 仍然是 404，看起来像没发成功。CI 发布时看 npm 那一步的日志；本机手动发布时确认 npm 日志里有这一行：
 

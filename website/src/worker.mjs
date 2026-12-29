@@ -1,6 +1,6 @@
 /**
- * 官网 Worker 入口：只接管 `/api/stars` 与 `/api/version`，其余请求一律交给静态资源
- * （wrangler.jsonc 里 `run_worker_first` 只列了 `/api/*`，别的路径根本不经过这里）。
+ * 官网 Worker 入口：接管 `/api/stars`、`/api/version` 与 `/go/*` 渠道跳转，其余请求一律交给静态资源
+ * （wrangler.jsonc 里 `run_worker_first` 列了 `/api/*` 和 `/go/*`，别的路径根本不经过这里）。
  *
  * 为什么不让浏览器直接调 GitHub / npm：未登录的 GitHub API 每个 IP 每小时只给 60 次，访客走共用的
  * 代理出口时很快被拒，页面只能一直显示本地缓存里的旧值；部分网络环境直连 api.github.com / registry.npmjs.org 还常超时。
@@ -9,6 +9,10 @@
  *   - `/api/version`：缓存 3 分钟，过期后**先同步刷新**（总超时 2 秒内依次尝试 npm / GitHub），
  *     仅当所有上游都不可达时才回退最近一次成功值并标 `stale: true`，避免冷门 PoP 把几天前的旧版本号直接吐给访客。
  *   - 命中 `caches.default` 时重新构造响应头，防止 Cloudflare Zone 默认 4 小时 Browser Cache TTL 把短 TTL 抬高到 `max-age=14400`。
+ *   - `/go/<key>`：白名单出站跳转（Cursor / VS Code 一键安装、npm、GitHub、文档），
+ *     用于给 README 和社区帖子里的按钮做渠道归因。只认 GO_TARGETS 里的 key，避免开放重定向；
+ *     每次跳转把 `{ event: 'go', target, from, referer }` 打到 Workers Logs，
+ *     若配置了 Analytics Engine 绑定 `GO_STATS` 则同时写一个数据点（可选，不配也能用）。
  * 配了 `GITHUB_TOKEN`（`wrangler secret put GITHUB_TOKEN`，不需要任何权限）就带上它，
  * GitHub 额度变成每小时 5000 次；不配也能用。
  */
@@ -33,6 +37,60 @@ const json = (body, maxAge, status = 200) => new Response(body, {
   headers: { ...jsonHeaders, 'cache-control': maxAge === null ? 'no-store' : `public, max-age=${maxAge}` },
 });
 const versionJson = (body, status = 200) => json(body, null, status);
+
+/** `/go/<key>` 的出站跳转目标白名单；`/` 开头的目标按站点相对路径解析。 */
+export const GO_TARGETS = Object.freeze({
+  cursor: 'https://cursor.com/install-mcp?name=dsh-any-agent&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImRzaC1hbnktYWdlbnRAbGF0ZXN0Il19',
+  vscode: 'https://vscode.dev/redirect/mcp/install?name=dsh-any-agent&config=%7B%22name%22%3A%22dsh-any-agent%22%2C%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22dsh-any-agent%40latest%22%5D%7D',
+  npm: 'https://www.npmjs.com/package/dsh-any-agent',
+  github: 'https://github.com/xmtlzzz/dsh-any-agent',
+  discussions: 'https://github.com/xmtlzzz/dsh-any-agent/discussions',
+  issues: 'https://github.com/xmtlzzz/dsh-any-agent/issues',
+  install: '/docs/install/',
+  demo: '/docs/demo/',
+});
+
+/** `?from=` 只接受短的渠道标识，其他值丢弃，避免把任意字符串写进日志。 */
+const FROM_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
+
+/**
+ * 处理 `/go/<key>` 渠道跳转：302 到 GO_TARGETS 里的目标，并把来源记一条结构化日志。
+ * @param {Request} request
+ * @param {{ GO_STATS?: { writeDataPoint?: (point: { indexes: string[], blobs: string[] }) => void } }} [env]
+ * @returns {Response}
+ */
+export function handleGo(request, env) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(JSON.stringify({ error: 'Method Not Allowed' }), {
+      status: 405, headers: { ...jsonHeaders, allow: 'GET, HEAD', 'cache-control': 'no-store' },
+    });
+  }
+  const url = new URL(request.url);
+  const key = url.pathname.slice('/go/'.length).replace(/\/+$/, '');
+  if (!Object.hasOwn(GO_TARGETS, key)) {
+    return new Response(JSON.stringify({ error: 'Not Found' }), {
+      status: 404, headers: { ...jsonHeaders, 'cache-control': 'no-store' },
+    });
+  }
+  const target = GO_TARGETS[/** @type {keyof typeof GO_TARGETS} */ (key)];
+  const location = target.startsWith('/') ? new URL(target, url.origin).href : target;
+  const rawFrom = url.searchParams.get('from') ?? '';
+  const from = FROM_PATTERN.test(rawFrom) ? rawFrom : '';
+  const referer = (request.headers.get('referer') ?? '').slice(0, 200);
+  try {
+    console.log(JSON.stringify({ event: 'go', target: key, from, referer }));
+  } catch { /* 日志失败不影响跳转 */ }
+  try {
+    env?.GO_STATS?.writeDataPoint?.({ indexes: [key], blobs: [from, referer] });
+  } catch { /* Analytics Engine 未配置时直接跳转 */ }
+  const headers = {
+    location,
+    'cache-control': 'no-store',
+    'referrer-policy': 'no-referrer',
+    'x-content-type-options': 'nosniff',
+  };
+  return new Response(request.method === 'HEAD' ? null : `Redirecting to ${location}`, { status: 302, headers });
+}
 
 async function cacheResult(cache, key, body, maxAge) {
   try { await cache.put(key, json(body, maxAge)); } catch { /* The upstream result is still usable. */ }
@@ -155,6 +213,7 @@ export async function handleVersion(
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
+    if (pathname.startsWith('/go/')) return handleGo(request, env);
     if (pathname !== '/api/stars' && pathname !== '/api/version') return env.ASSETS.fetch(request);
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response(JSON.stringify({ error: 'Method Not Allowed' }), {

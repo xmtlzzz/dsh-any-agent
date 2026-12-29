@@ -9,3 +9,9 @@ contact_links:
   - name: DeepSeek Harness itself · DSH 本身的问题
     url: https://www.npmjs.com/package/@deepseek-ai/dsh
     about: Problems in DSH's sandbox, models or GUI belong to the DSH project. · DSH 沙箱、模型、GUI 的问题请反馈给 DSH。
+  - name: Questions, setup & feature ideas · 问题、配置心得与功能想法
+    url: https://github.com/xmtlzzz/dsh-any-agent/discussions
+    about: Ask questions or show your setup in GitHub Discussions — no issue needed. · 在 GitHub Discussions 提问、晒配置，不必开 issue。
+  - name: Website & docs · 官网与文档
+    url: https://dsh-any-agent.xmtlz.dev/docs/
+    about: Setup guide, usage notes and the compatibility matrix. · 安装指引、使用注意事项与兼容矩阵。

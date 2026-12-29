@@ -41,3 +41,5 @@
 @media(max-width:760px){.releases-section{padding:0 0 56px}.release-timeline{padding-left:26px}.release-timeline::before{left:6px}.release-marker{left:-26px;width:13px;height:13px}.release{padding-bottom:22px;margin-bottom:22px}.release-head{gap:10px}.release-list{grid-template-columns:1fr;gap:5px}.release-summary{font-size:12px}.release-list li{font-size:11px}.release time{font-size:10px}}
 @media(max-width:540px){.release-head{flex-direction:column;align-items:flex-start;gap:3px}.release-version{font-size:17px}.release-more{margin-top:18px}}
 
+
+.quick-install{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 6px}.quick-install .button{min-height:38px;padding:8px 13px;font-size:12px}

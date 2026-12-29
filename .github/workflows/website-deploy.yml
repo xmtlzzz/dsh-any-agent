@@ -21,6 +21,8 @@ on:
       - 'website/**'
       - 'docs/zh/**'
       - 'docs/en/**'
+      - 'README.md'
+      - 'README.zh.md'
       - 'CHANGELOG.md'
       - 'CHANGELOG.zh.md'
       - 'docs/brand/header.jpg'

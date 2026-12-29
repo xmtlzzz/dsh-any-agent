@@ -29,7 +29,9 @@ npm run build
 
 ## Cloudflare Workers 部署
 
-使用 Cloudflare Workers Static Assets，外加一个只接管 `/api/stars` 与 `/api/version` 的小 Worker（`src/worker.mjs`，`wrangler.jsonc` 的 `run_worker_first` 只列了 `/api/*`，其余路径直接走静态资源）。`/api/stars` 在边缘缓存 10 分钟、过期时先回最近一次成功值并后台刷新；`/api/version` 在边缘缓存 3 分钟、过期时先同步刷新（总超时 2 秒内依次查 npm / GitHub），仅当上游都不可达时才回退最近一次成功值并标 `stale: true`，同时向客户端返回 `Cache-Control: no-store` 避免被 Zone 默认 Browser Cache TTL 放大，这样页面既不受访客 IP 频控和直连超时影响，也不会把冷门 PoP 的历史旧版本长期锁在浏览器里；页面拿不到边缘端点时（纯静态托管、本地预览）退回直连 npm / GitHub。不需要数据库或后台服务；可选地用 `npx wrangler@4.125.0 secret put GITHUB_TOKEN` 配一个不带任何权限的 GitHub token，把边缘的额度提到每小时 5000 次。已有 Wrangler 登录时：
+使用 Cloudflare Workers Static Assets，外加一个小 Worker（`src/worker.mjs`，`wrangler.jsonc` 的 `run_worker_first` 列了 `/api/*` 与 `/go/*`，其余路径直接走静态资源）。`/api/stars` 在边缘缓存 10 分钟、过期时先回最近一次成功值并后台刷新；`/api/version` 在边缘缓存 3 分钟、过期时先同步刷新（总超时 2 秒内依次查 npm / GitHub），仅当上游都不可达时才回退最近一次成功值并标 `stale: true`，同时向客户端返回 `Cache-Control: no-store` 避免被 Zone 默认 Browser Cache TTL 放大，这样页面既不受访客 IP 频控和直连超时影响，也不会把冷门 PoP 的历史旧版本长期锁在浏览器里；页面拿不到边缘端点时（纯静态托管、本地预览）退回直连 npm / GitHub。不需要数据库或后台服务；可选地用 `npx wrangler@4.125.0 secret put GITHUB_TOKEN` 配一个不带任何权限的 GitHub token，把边缘的额度提到每小时 5000 次。
+
+`/go/<key>` 是白名单渠道跳转（`src/worker.mjs` 的 `GO_TARGETS`：`cursor`、`vscode`、`npm`、`github`、`discussions`、`issues`、`install`、`demo`）：302 到表内目标（未知 key 404，非 GET/HEAD 405），供 README、官网和社区帖子里的一键安装按钮做渠道归因。每次跳转向 Workers Logs 打一行 `{ "event": "go", "target": "...", "from": "<渠道>", "referer": "..." }`（`?from=` 只接受短的字母数字/`._-` 标识，其他值丢弃），在 Cloudflare 控制台的 Workers Logs / Observability 里即可按 `from` 统计各渠道点击；若以后给 Worker 绑定一个名为 `GO_STATS` 的 Analytics Engine 数据集，还会同时写数据点（可选，不绑定也能正常跳转）。已有 Wrangler 登录时：
 
 ```bash
 npm run deploy

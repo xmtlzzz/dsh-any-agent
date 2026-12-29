@@ -4,6 +4,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { RECENT_RELEASE_LIMIT, RELEASES } from '../src/releases.mjs';
+import { GO_TARGETS } from '../src/worker.mjs';
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), '../dist');
 const html = await readFile(resolve(dist, 'index.html'), 'utf8');
 const enHtml = await readFile(resolve(dist, 'en/index.html'), 'utf8');
@@ -26,9 +27,14 @@ test('both copy-all buttons expose the exact multiline commands used by the clip
 test('Every linked local asset exists in the deployable output', async () => {
   const paths = [...html.matchAll(/(?:href|src)="(\/[^"#]*)"/g)].map((m) => m[1]);
   assert.ok(paths.length >= 4);
-  for (const path of paths) {
+  for (const raw of paths) {
+    const path = new URL(raw, 'https://site.example').pathname;
     if (path.endsWith('/')) continue; // locale directory links, not assets
-    assert.ok((await stat(resolve(dist, '.' + path))).isFile(), path);
+    if (path.startsWith('/go/')) {
+      assert.ok(Object.hasOwn(GO_TARGETS, path.slice('/go/'.length)), `unknown /go target: ${path}`);
+      continue;
+    }
+    assert.ok((await stat(resolve(dist, '.' + path))).isFile(), raw);
   }
   const modulePath = paths.find((p) => p.endsWith('.mjs'));
   const module = await readFile(resolve(dist, '.' + modulePath), 'utf8');
@@ -218,6 +224,16 @@ test('Single-client setup (--only), interactive 15-tool inspector, and repair co
   assert.doesNotMatch(app, /(?:^|[^$])\$\('\[data-(?:only-client|copy|jump-config|scenario|client|job|config)\]'\)\.forEach/m);
   assert.match(app, /TOOL_INFO/);
   assert.match(app, /\$\$\('\.tool-chip'\)\.forEach/);
+});
+
+test('Install section links the tracked one-click routes in both locales', () => {
+  for (const page of [html, enHtml]) {
+    assert.match(page, /class="quick-install"/);
+    assert.match(page, /href="\/go\/cursor\?from=site"/);
+    assert.match(page, /href="\/go\/vscode\?from=site"/);
+    assert.doesNotMatch(page, /href="https:\/\/cursor\.com\/install-mcp/);
+    assert.doesNotMatch(page, /href="https:\/\/vscode\.dev\/redirect\/mcp\/install/);
+  }
 });
 
 test('Homepage recent-releases timeline shows at most the latest four CHANGELOG releases', async () => {

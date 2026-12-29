@@ -58,6 +58,7 @@
     "docs:sync:check": "node ./scripts/check-docs-sync.mjs",
     "docs:counts": "node ./scripts/sync-test-counts.mjs",
     "docs:counts:check": "node ./scripts/sync-test-counts.mjs --check",
+    "metrics:snapshot": "node ./scripts/metrics-snapshot.mjs",
     "commit": "node ./scripts/commit.mjs"
   },
   "engines": {

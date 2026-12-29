@@ -12,7 +12,7 @@
 [![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg?style=flat-square)](package.json)
 [![tests](https://img.shields.io/github/actions/workflow/status/xmtlzzz/dsh-any-agent/tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/xmtlzzz/dsh-any-agent/actions/workflows/tests.yml)
 
-[官网](https://dsh-any-agent.xmtlz.dev/) · [快速开始](#快速开始) · [主要优势](#-主要优势) · [工具](#-工具) · [实时查看](#-实时查看派出去的活在干什么) · [使用注意事项](docs/zh/caveats.md) · [更新日志](CHANGELOG.zh.md)
+[官网](https://dsh-any-agent.xmtlz.dev/) · [快速开始](#快速开始) · [主要优势](#-主要优势) · [工具](#-工具) · [实时查看](#-实时查看派出去的活在干什么) · [使用注意事项](docs/zh/caveats.md) · [讨论区](https://github.com/xmtlzzz/dsh-any-agent/discussions) · [更新日志](CHANGELOG.zh.md)
 
 </div>
 
@@ -108,8 +108,30 @@ dsh-any-agent-setup --only codex --yes
 
 只用 Cursor 或 VS Code？也可以一键添加（运行的是 `npx -y dsh-any-agent@latest`；DSH 仍需先装好）：
 
-[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/install-mcp?name=dsh-any-agent&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImRzaC1hbnktYWdlbnRAbGF0ZXN0Il19)
-[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_MCP_server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=dsh-any-agent&config=%7B%22name%22%3A%22dsh-any-agent%22%2C%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22dsh-any-agent%40latest%22%5D%7D)
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://dsh-any-agent.xmtlz.dev/go/cursor?from=readme)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_MCP_server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://dsh-any-agent.xmtlz.dev/go/vscode?from=readme)
+
+<details>
+<summary><strong>全部 10 个客户端的一键 / 一条命令安装</strong></summary>
+
+一键按钮经官网 `/go/*` 跳转并运行 `npx -y dsh-any-agent@latest`（仍需先装好 DSH）。`dsh-any-agent-setup --only <id>` 先预览、加 `--yes` 才写入；写入前会备份配置，各客户端对应的文件见[安装与配置](docs/zh/install.md)。
+
+| 客户端 | 一键 / 一条命令 | `--only` id |
+|---|---|---|
+| Cursor | [一键添加到 Cursor](https://dsh-any-agent.xmtlz.dev/go/cursor?from=readme) 或 `dsh-any-agent-setup --only cursor --yes` | `cursor` |
+| VS Code | [在 VS Code 安装](https://dsh-any-agent.xmtlz.dev/go/vscode?from=readme) 或 `dsh-any-agent-setup --only vscode --yes` | `vscode` |
+| Claude Code | `dsh-any-agent-setup --only claude-code --yes`（手工兜底：`claude mcp add dsh-any-agent -- npx -y dsh-any-agent@latest`） | `claude-code` |
+| Claude Desktop | `dsh-any-agent-setup --only claude-desktop --yes` | `claude-desktop` |
+| Codex | `dsh-any-agent-setup --only codex --yes` | `codex` |
+| Windsurf | `dsh-any-agent-setup --only windsurf --yes` | `windsurf` |
+| Zed | `dsh-any-agent-setup --only zed --yes` | `zed` |
+| Gemini CLI | `dsh-any-agent-setup --only gemini --yes` | `gemini` |
+| Antigravity | `dsh-any-agent-setup --only antigravity --yes` | `antigravity` |
+| opencode | `dsh-any-agent-setup --only opencode --yes` | `opencode` |
+
+其他任何说 MCP over stdio 的客户端：`{"command":"npx","args":["-y","dsh-any-agent@latest"]}`。有新问题、配置心得或功能想法，欢迎来[讨论区](https://github.com/xmtlzzz/dsh-any-agent/discussions)聊。
+
+</details>
 
 > **第一次派活前：** 先读[使用注意事项](docs/zh/caveats.md)，尤其是模型配置与外部 MCP 的权限边界。**外部 MCP 工具的副作用不受 DSH 沙箱约束。** 新机器部署按[安装与配置](docs/zh/install.md)逐步操作。
 
