@@ -547,7 +547,7 @@ export function discoverDsh({ fresh = false } = {}) {
   if (hit) return hit;
   const raw = [...desktopCandidates(), ...globalCandidates(), ...npxCandidates()];
   const list = rankCandidates(runtime ? applyRuntimeOverride(raw, runtime) : raw);
-  discoveryCache = { at: Date.now(), runtime, list };
+  discoveryCache = list.length > 0 ? { at: Date.now(), runtime, list } : null;
   return list;
 }
 
@@ -561,7 +561,7 @@ export async function discoverDshAsync({ fresh = false } = {}) {
   const run = (async () => {
     const raw = [...(await desktopCandidatesAsync()), ...globalCandidates(), ...npxCandidates()];
     const list = rankCandidates(runtime ? await applyRuntimeOverrideAsync(raw, runtime) : raw);
-    discoveryCache = { at: Date.now(), runtime, list };
+    discoveryCache = list.length > 0 ? { at: Date.now(), runtime, list } : null;
     return list;
   })();
   const entry = { runtime, promise: run };

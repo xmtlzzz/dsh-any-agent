@@ -2,7 +2,7 @@
 
 # 🧩 兼容性矩阵
 
-已验证的标准 ACP 区间为 `0.1.7 ~ 0.3.0`。
+已验证的标准 ACP 区间为 `0.1.7 ~ 0.4.0`。
 
 `dsh-any-agent` 依赖 DSH 的 ACP profile。团队模式随 DSH 版本选择实验版插件或会话团队模式。
 升级 DSH 之前先对照这张表，并在升级后跑一遍 `dsh_doctor`。
@@ -11,6 +11,8 @@
 
 | dsh-any-agent | DSH | 状态 | 说明 |
 |---|---|---|---|
+| 0.8.9 | `0.4.0-rc.2`（npm + 桌面版自带运行时） | ✅ 已验证（全量套件） | 2026-12-30 Windows（宿主 Node 26.15.1，DSH 运行时实测 Node 24.22.3，另测 Node 26.15.1 跑 `test/smoke.mjs` 56/56）实测全部 45 个离线套件（含 `smoke` 与 `DSH_MCP_TEAM=1` 56/56）、15 个真实模型套件（429 项，`acceptance` 因未配 IDA MCP 跳过）以及隔离沙箱 `dsh --profile web` `workspace.json` v2→v3 迁移与重载校验全过；`DSH_COMPAT` 已将稳定已验证区间扩至 `0.1.7 ~ 0.4.0`。 |
+| 0.8.9 | `0.4.1-alpha.1`（预览测试版，桌面版） | ⚠️ 预览实测（ACP、workspace v3 兼容） | 2026-12-30 Windows（宿主 Node 26.15.1，桌面版自带运行时 Node 24.22.3）实测全部 45 个离线套件（含 `smoke` 与 `DSH_MCP_TEAM=1` 56/56）、15 个真实模型套件（429 项，`acceptance` 跳过）及隔离沙箱 `dsh --profile web` `workspace.json` v2→v3 迁移与重载校验全过；因 `0.4.1` 尚处 alpha 阶段，`DSH_COMPAT` 维持 `0.1.7 ~ 0.4.0` 稳定区间，`dsh_doctor` 继续将其标为 `unverified`。 |
 | 0.8.9 | `0.3.0-rc.5`（npm + 桌面版自带运行时） | ✅ 已验证（全量套件） | 2026-12-24 Windows（Node 22.19.0，DSH 运行时 Node 24.22.3）实测全部 45 个离线套件（2,686 项，含 `test/smoke.mjs` 56/56 及 `DSH_MCP_TEAM=1` 团队模式冒烟 56/56）与 15 个真实模型套件（429 项，可选 `acceptance` 因未配 IDA MCP 跳过）全过；修复了 `workspace.json` 写入 `defaultWorkspaceId: null` 导致 DSH `dsh-workspace` Zod 校验失败的问题。 |
 | 0.8.9 | `0.4.0-alpha.1`（预览测试版） | ⚠️ 预览实测（ACP、workspace v3 兼容） | 2026-12-24 Windows（Node 22.19.0，DSH 运行时 Node 24.22.3）实测全部 45 个离线套件（2,686 项，含 `smoke` 与 `DSH_MCP_TEAM=1` 56/56）与 15 个真实模型套件（429 项，`acceptance` 跳过）全过；代码侧已新增 `workspace.json` v2/v3（`tables.environments` / `defaultEnvironmentId`）双版本兼容并通过真实 `dsh --profile web` v2→v3 迁移与重载校验。因 `0.4.0` 尚处 alpha 阶段，`DSH_COMPAT` 仍维持 `0.1.7 ~ 0.3.0` 稳定区间，`dsh_doctor` 继续将其标为 `unverified`。 |
 | 0.8.7 | `0.3.0-rc.3`（桌面版） | ✅ 已验证（离线套件、冒烟） | 2026-12-17 Windows 用本地桌面版 DSH 0.3.0-rc.3 实测 43 个离线套件（2445 项，含 `test/smoke.mjs` 56/56）全过；真机模型套件本次因 provider 账户余额不足（402）未完成，发布前补跑 `--all`。 |
@@ -52,7 +54,7 @@
 
 - **Node.js ≥ 22.15**（本服务自身；用到 `node:zlib` 的 `zstdDecompressSync` 读 DSH 会话头）；
 - DSH 已安装，且 `~/.dsh` 下已有可用的 provider 与凭据（GUI 能正常聊天即可）；
-- **DSH 自己的 Node 要求**（`engines.node`）：`0.2.2` 起至少 ≥ 24.9，`0.2.3-alpha.1` 起为 `^24.22.3 || >=26.13.1`（`0.3.0-rc.3`、`0.3.0-rc.5` 与 `0.4.0-alpha.1` 实测一致），以所装 DSH 的 `engines.node` 为准，由拉起 DSH 的运行时满足：
+- **DSH 自己的 Node 要求**（`engines.node`）：`0.2.2` 起至少 ≥ 24.9，`0.2.3-alpha.1` 起为 `^24.22.3 || >=26.13.1`（`0.3.0-rc.3`、`0.3.0-rc.5`、`0.4.0-alpha.1`、`0.4.0-rc.2` 与 `0.4.1-alpha.1` 实测一致），以所装 DSH 的 `engines.node` 为准，由拉起 DSH 的运行时满足：
   用桌面版时是桌面版自带的运行时（无需本机 Node 24）；用 npm/npx 安装时是本服务所在的 node；
 
 ## DSH 从哪里来（自动识别，无需配置）
@@ -82,11 +84,11 @@ dsh-any-agent team status        # 团队开关与 profile
 - `dsh_runtime`：实际拉起 DSH 的 Node 版本是否满足 `engines.node`。从 0.7.6 起，遇到无效的 `DSH_RUNTIME` 路径或确认版本不兼容时报告 **fail**。读不到版本时报告 **warn**；
 - `dsh_desktop`：桌面版版本，与本服务所用 DSH 不一致时 **warn**（两边共用 `~/.dsh` 会话存储）；
 - `dsh_candidates`：列出自动发现的备选安装。设置了 `DSH_BIN` 时会标明实际生效的路径。
-- `dsh_version`：`verified` 为 ok。体检说明引用的是全量套件记录，表中也列出了 0.7.2 安装包工作流等专项验证。`partial` / `unsupported` / `unverified`（如 0.3.1+）/ 读不到版本为 **warn**；
+- `dsh_version`：`verified` 为 ok。体检说明引用的是全量套件记录，表中也列出了 0.7.2 安装包工作流等专项验证。`partial` / `unsupported` / `unverified`（如 0.4.1+）/ 读不到版本为 **warn**；
 - `registry_lock` 显示写锁状态和持有进程，`runs_dir` 检查结果目录能否写入和建立硬链接，`worktrees` 在占用超过 500 MiB 或扫描不完整时提示警告。
 - `profile`：是否存在、是否漂移、路由来源；
 - `daemon` 显示当前运行模式（常驻 `daemon`、直连 `direct`，或回退到直连的原因和日志路径）。检测到多个活跃常驻进程时会给出警告，并提示检查 `DSH_MCP_DAEMON_IGNORE_ENV`。
-- `dsh_storage` 以只读方式检查工作区注册表的 schema（支持 0.3.x 的 v2 与 0.4.0-alpha.1 的 v3 格式），并抽查会话日志文件名。
+- `dsh_storage` 以只读方式检查工作区注册表的 schema（支持 0.3.x 的 v2 与 0.4.x 的 v3 格式），并抽查会话日志文件名。
 - `workspace_sync`：检查注册表里已登记会话是否缺少 DSH 侧工作区同步条目（便于排查 GUI 列表可见性）；
 - `team`：`on` / `off` / `requested but unavailable`（版本或 profile 缺少兼容的团队配置）；
 - `config`：当前 permission、空闲回收、共享进程等生效值；

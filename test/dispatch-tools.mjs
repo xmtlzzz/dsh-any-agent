@@ -792,6 +792,16 @@ console.log('\n[6b] DSH 版本档位与 npx 缓存识别');
     }
     assert.equal(lvl('0.3.0'), 'verified');
   });
+  check('★ DSH 0.4.0-rc.2 / 0.4.0（并入已验证区间）→ verified/ok', () => {
+    const rc = dshVersionStatus('0.4.0-rc.2');
+    assert.equal(lvl('0.4.0-rc.2'), 'verified');
+    assert.equal(rc.status, 'ok');
+    assert.equal(rc.rerun, true);
+    assert.ok(rc.note.includes('0.8.9'));
+    assert.ok(rc.noteEn.includes('0.8.9'));
+    assert.equal(lvl('0.4.0'), 'verified');
+    assert.equal(dshVersionStatus('0.4.0').status, 'ok');
+  });
   check('★ 有全量实测记录的版本报告对应的 MCP 发布版本', () => {
     for (const [version, release] of [
       ['0.2.1-rc.5', '0.7.1'],
@@ -800,6 +810,7 @@ console.log('\n[6b] DSH 版本档位与 npx 缓存识别');
       ['0.3.0-rc.2', '0.8.7'],
       ['0.3.0-rc.3', '0.8.7'],
       ['0.3.0-rc.5', '0.8.9'],
+      ['0.4.0-rc.2', '0.8.9'],
     ]) {
       const s = dshVersionStatus(version);
       assert.equal(s.rerun, true);
@@ -822,17 +833,20 @@ console.log('\n[6b] DSH 版本档位与 npx 缓存识别');
       assert.ok(dshVersionStatus(v).noteEn, String(v));
     }
   });
-  check('★ 0.3.1-rc.1 → unverified/warn（rc 也算进 0.3.1）', () => {
-    assert.equal(lvl('0.3.1-rc.1'), 'unverified');
-    assert.equal(dshVersionStatus('0.3.1-rc.1').status, 'warn');
+  check('★ 0.4.1-rc.1 / 0.4.1 → unverified/warn（0.4.1 仍为未验证）', () => {
+    for (const v of ['0.4.1-rc.1', '0.4.1']) {
+      assert.equal(lvl(v), 'unverified');
+      assert.equal(dshVersionStatus(v).status, 'warn');
+    }
   });
-  check('0.3.1 → unverified', () => assert.equal(lvl('0.3.1'), 'unverified'));
-  check('★ 0.4.0-alpha.1 → unverified/warn（预览版仍未纳入已验证区间）', () => {
-    assert.equal(lvl('0.4.0-alpha.1'), 'unverified');
-    assert.equal(dshVersionStatus('0.4.0-alpha.1').status, 'warn');
+  check('★ 0.4.1-alpha.1 → unverified/warn（预览版不在已验证区间）', () => {
+    for (const v of ['0.4.1-alpha.1']) {
+      assert.equal(lvl(v), 'unverified');
+      assert.equal(dshVersionStatus(v).status, 'warn');
+    }
   });
-  check('unverified 的说明里写明已验证区间（不再写死“只覆盖到 0.1.x”）', () =>
-    assert.match(dshVersionStatus('0.3.1').note, /0\.1\.7 ~ 0\.3\.0/));
+  check('unverified 的说明里写明已验证区间（0.1.7 ~ 0.4.0）', () =>
+    assert.match(dshVersionStatus('0.4.1').note, /0\.1\.7 ~ 0\.4\.0/));
   check('Windows npx 缓存路径被识别', () =>
     assert.ok(isNpxCachePath('C:\\Users\\a\\AppData\\Local\\npm-cache\\_npx\\abc\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js')));
   check('POSIX npx 缓存路径被识别', () =>

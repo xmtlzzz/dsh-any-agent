@@ -50,8 +50,8 @@ export function resolveDshBin() {
 export const DSH_COMPAT = Object.freeze({
   partialMin: '0.1.5-0',
   verifiedMin: '0.1.7-0',
-  verifiedBelow: '0.3.1-0',
-  verifiedLabel: '0.1.7 ~ 0.3.0',
+  verifiedBelow: '0.4.1-0',
+  verifiedLabel: '0.1.7 ~ 0.4.0',
   fullSuiteRuns: Object.freeze({
     '0.2.1-rc.5': '0.7.1',
     '0.2.2-rc.1': '0.5.x',
@@ -59,6 +59,7 @@ export const DSH_COMPAT = Object.freeze({
     '0.3.0-rc.2': '0.8.7',
     '0.3.0-rc.3': '0.8.7',
     '0.3.0-rc.5': '0.8.9',
+    '0.4.0-rc.2': '0.8.9',
   }),
 });
 

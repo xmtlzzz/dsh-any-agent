@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Extended the stable verified `DSH_COMPAT` range to `0.1.7 ~ 0.4.0` (`verifiedBelow: '0.4.1-0'`), recorded the DSH `0.4.0-rc.2` full-suite run in `fullSuiteRuns` (45 offline suites + 15 real-provider model suites / 429 checks + team-mode smoke + isolated-sandbox `workspace.json` v2→v3 round trip, covering Node 24.22.3 and 26.15.1), and completed the desktop DSH `0.4.1-alpha.1` preview full-suite run (still kept as an `unverified` warning).
+- Fixed `discoverDsh()` and `discoverDshAsync()` in `src/dsh-locate.mjs` negative-caching empty `[]` discovery results for 60 seconds (empty results now clear `discoveryCache` instead of being cached), avoiding persistent "DSH CLI not found" errors for up to 60 seconds after a transient registry export failure or a fresh DSH install, and added offline regression tests.
+
 ## [0.8.9] — 2026-12-24
 
 - Added dual-version `workspace.json` v2/v3 compatibility (`src/dsh-contract.mjs` and `src/workspace/store.mjs`), supporting DSH `0.4.0-alpha.1`'s `defaultEnvironmentId` and `tables.environments` (new files still default to v2 for `0.3.x` compatibility, deleting a workspace also cleans up its exclusive environment, `pruneEmptyWorkspaces` stays fail-closed for unresolvable/non-`dir` resources, and `dsh_doctor`'s `dsh_storage` accepts both v2 and v3).

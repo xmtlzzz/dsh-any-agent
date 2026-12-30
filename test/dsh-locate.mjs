@@ -535,6 +535,123 @@ try {
       else process.env.APPDATA = savedAppData;
     }
   });
+
+  console.log('\n[9] 空探测结果不写入发现缓存（同步与异步）');
+  const locateUrl = new URL('../src/dsh-locate.mjs', import.meta.url).href;
+  const EMPTY_CACHE_PROBE = `
+    import { mkdirSync, writeFileSync } from 'node:fs';
+    import { join } from 'node:path';
+    if (process.platform === 'win32') {
+      process.env.SystemRoot = process.argv[4];
+      process.env.windir = process.argv[4];
+    }
+    const { discoverDsh, discoverDshAsync } = await import(process.argv[1]);
+    const appdata = process.argv[2];
+    const mode = process.argv[3];
+    const before = mode === 'sync' ? discoverDsh().length : (await discoverDshAsync()).length;
+    const pkg = join(appdata, 'npm', 'node_modules', '@deepseek-ai', 'dsh');
+    mkdirSync(join(pkg, 'lib'), { recursive: true });
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.4.0-rc.2' }));
+    writeFileSync(join(pkg, 'lib', 'bin.js'), '');
+    const after = mode === 'sync' ? discoverDsh() : await discoverDshAsync();
+    console.log(JSON.stringify({
+      before,
+      after: after.map((c) => ({ bin: c.bin, version: c.version })),
+    }));
+  `;
+  const STALE_CACHE_PROBE = `
+    import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+    import { join } from 'node:path';
+    if (process.platform === 'win32') {
+      process.env.SystemRoot = process.argv[4];
+      process.env.windir = process.argv[4];
+    }
+    const { discoverDsh, discoverDshAsync } = await import(process.argv[1]);
+    const appdata = process.argv[2];
+    const pkg = join(appdata, 'npm', 'node_modules', '@deepseek-ai', 'dsh');
+    const install = (version) => {
+      mkdirSync(join(pkg, 'lib'), { recursive: true });
+      writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version }));
+      writeFileSync(join(pkg, 'lib', 'bin.js'), '');
+    };
+    const uninstall = () => rmSync(join(appdata, 'npm'), { recursive: true, force: true });
+    const versions = (list) => list.map((c) => c.version);
+    install('0.4.0-rc.1');
+    const syncSeen = versions(discoverDsh({ fresh: true }));
+    uninstall();
+    const syncAfterFreshEmpty = discoverDsh({ fresh: true }).length;
+    const syncAfterEmpty = discoverDsh().length;
+    install('0.4.0-rc.2');
+    const syncReinstalled = versions(discoverDsh());
+    const asyncSeen = versions(await discoverDshAsync({ fresh: true }));
+    uninstall();
+    const asyncAfterFreshEmpty = (await discoverDshAsync({ fresh: true })).length;
+    const asyncAfterEmpty = (await discoverDshAsync()).length;
+    install('0.4.0-rc.2');
+    const asyncReinstalled = versions(await discoverDshAsync());
+    console.log(JSON.stringify({
+      syncSeen, syncAfterFreshEmpty, syncAfterEmpty, syncReinstalled,
+      asyncSeen, asyncAfterFreshEmpty, asyncAfterEmpty, asyncReinstalled,
+    }));
+  `;
+  const makeIsolatedEnv = (base) => {
+    const home = join(base, 'home');
+    const appdata = join(base, 'appdata');
+    const system = join(base, 'system');
+    for (const dir of [home, appdata, system]) mkdirSync(dir, { recursive: true });
+    const env = {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      LOCALAPPDATA: home,
+      APPDATA: appdata,
+      ProgramFiles: home,
+      'ProgramFiles(x86)': home,
+    };
+    delete env.DSH_BIN;
+    delete env.DSH_RUNTIME;
+    return env;
+  };
+  const runLocateProbe = (script, base, mode) => {
+    const appdata = join(base, 'appdata');
+    const system = join(base, 'system');
+    const result = spawnSync(process.execPath, [
+      '--input-type=module', '-e', script, locateUrl, appdata, mode ?? '', system,
+    ], {
+      encoding: 'utf8',
+      timeout: 20_000,
+      cwd: fileURLToPath(new URL('..', import.meta.url)),
+      env: makeIsolatedEnv(base),
+    });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    return JSON.parse(result.stdout.trim());
+  };
+  const expectedBin = (base) =>
+    join(base, 'appdata', 'npm', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js');
+  check('★ 同步路径：空结果不缓存，安装后不传 fresh 立即发现', () => {
+    const base = join(root, 'no-negative-cache-sync');
+    const probe = runLocateProbe(EMPTY_CACHE_PROBE, base, 'sync');
+    assert.equal(probe.before, 0);
+    assert.deepEqual(probe.after, [{ bin: expectedBin(base), version: '0.4.0-rc.2' }]);
+  });
+  check('★ 异步路径独立子进程：空结果不缓存，安装后不传 fresh 立即发现', () => {
+    const base = join(root, 'no-negative-cache-async');
+    const probe = runLocateProbe(EMPTY_CACHE_PROBE, base, 'async');
+    assert.equal(probe.before, 0);
+    assert.deepEqual(probe.after, [{ bin: expectedBin(base), version: '0.4.0-rc.2' }]);
+  });
+  check('★ 已缓存候选随后消失：fresh 得到 [] 后不保留旧缓存，也不负缓存空结果', () => {
+    const base = join(root, 'no-negative-cache-stale');
+    const probe = runLocateProbe(STALE_CACHE_PROBE, base);
+    assert.deepEqual(probe.syncSeen, ['0.4.0-rc.1']);
+    assert.equal(probe.syncAfterFreshEmpty, 0);
+    assert.equal(probe.syncAfterEmpty, 0);
+    assert.deepEqual(probe.syncReinstalled, ['0.4.0-rc.2']);
+    assert.deepEqual(probe.asyncSeen, ['0.4.0-rc.2']);
+    assert.equal(probe.asyncAfterFreshEmpty, 0);
+    assert.equal(probe.asyncAfterEmpty, 0);
+    assert.deepEqual(probe.asyncReinstalled, ['0.4.0-rc.2']);
+  });
 } finally {
   if (savedBin === undefined) delete process.env.DSH_BIN;
   else process.env.DSH_BIN = savedBin;

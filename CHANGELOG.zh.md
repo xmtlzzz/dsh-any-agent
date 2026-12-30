@@ -12,6 +12,9 @@
 
 ## [Unreleased]
 
+- 将 `DSH_COMPAT` 稳定已验证区间扩展至 `0.1.7 ~ 0.4.0`（`verifiedBelow: '0.4.1-0'`），在 `fullSuiteRuns` 中记录 DSH `0.4.0-rc.2` 全量实测（45 个离线套件 + 15 个真实模型套件 429 项 + 团队冒烟 + 隔离沙箱 `workspace.json` v2→v3 闭环，覆盖 Node 24.22.3 与 26.15.1），并完成桌面版 DSH `0.4.1-alpha.1` 预览全量实测（仍保持 `unverified` 告警）。
+- 修复 `src/dsh-locate.mjs` 中 `discoverDsh()` 与 `discoverDshAsync()` 将空探测结果 `[]` 负缓存 60 秒的问题（返回空结果时清除 `discoveryCache` 而不再缓存），避免瞬时注册表导出失败或新装 DSH 后 60 秒内持续报错找不到 DSH CLI，并补齐离线回归测试。
+
 ## [0.8.9] — 2026-12-24
 
 - 新增 `workspace.json` v2/v3 双版本兼容（`src/dsh-contract.mjs` 与 `src/workspace/store.mjs`），支持 DSH `0.4.0-alpha.1` 的 `defaultEnvironmentId` 与 `tables.environments`（新建文件仍默认 v2 以兼容 `0.3.x`，删除工作区同步清理独占 environment，`pruneEmptyWorkspaces` 对无法解析/非 `dir` 资源保持 fail-closed，`dsh_doctor` 的 `dsh_storage` 接受 v2 与 v3）。
